@@ -1,0 +1,16 @@
+// Package {{.Name}} assembles the {{.Name}} module.
+package {{.Name}}
+
+import (
+    "go.uber.org/fx"
+
+    "{{.Module}}/internal/modules/{{.Name}}/adapters/outbound/memory"
+    "{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
+)
+
+// Replace the storage provider here without editing generated RPC bindings.
+var storage = fx.Provide(fx.Annotate(
+    memory.New,
+    fx.As(new(outbound.Reader)),
+    fx.As(new(outbound.Writer)),
+))

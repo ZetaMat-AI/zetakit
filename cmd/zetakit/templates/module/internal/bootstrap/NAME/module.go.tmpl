@@ -1,0 +1,38 @@
+// Package {{.Name}} assembles the {{.Name}} module.
+package {{.Name}}
+
+import (
+	"go.uber.org/fx"
+
+	pb "{{.Module}}/gen/go/{{.Name}}/v1/{{.Name}}v1connect"
+	client "{{.Module}}/internal/clients/{{.Name}}"
+	policy "{{.Module}}/internal/modules/{{.Name}}/adapters/inbound"
+	"{{.Module}}/internal/modules/{{.Name}}/adapters/inbound/connect"
+	"{{.Module}}/internal/modules/{{.Name}}/adapters/outbound/memory"
+	"{{.Module}}/internal/modules/{{.Name}}/application/command"
+	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+	"{{.Module}}/internal/modules/{{.Name}}/application/query"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
+	"{{.Module}}/internal/platform/config"
+)
+
+// Permissions shares the procedure policies with standalone assembly.
+var Permissions = policy.Permissions
+
+// Module exposes one in-memory store through separate read and write ports.
+var Module = fx.Module(client.Name,
+	adapters,
+	fx.Provide(
+		func(cfg config.Config) permission.Policies { return permission.For(cfg.Auth.Enabled) },
+		fx.Annotate(
+			memory.New,
+			fx.As(new(outbound.Reader)),
+			fx.As(new(outbound.Writer)),
+		),
+		fx.Annotate(command.New, fx.As(new(inbound.Commands))),
+		fx.Annotate(query.New, fx.As(new(inbound.Queries))),
+		fx.Annotate(connect.New, fx.As(new(pb.{{.Title}}ServiceHandler))),
+	),
+	fx.Invoke(pb.Register{{.Title}}ServiceHandler),
+)

@@ -1,0 +1,23 @@
+package command
+
+import (
+	"context"
+
+	"github.com/ZetaMat-AI/zetakit/apperr"
+	"github.com/ZetaMat-AI/zetakit/identity"
+
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+    {{if .Annotated}}"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"{{end}}
+)
+
+// Put validates the record before saving it.
+func (s *Service) Put(ctx context.Context, {{if .Annotated}}in inbound.PutInput{{else}}record domain.Record{{end}}) error {
+	if err := identity.Require(ctx, s.policies.Put); err != nil {
+		return err
+	}
+	{{if .Annotated}}record := domain.Record{ID: in.ID, Name: in.Name}
+    {{end}}if !record.Valid() {
+		return apperr.New(apperr.InvalidArgument, "id and name are required")
+	}
+	return s.writer.Save(ctx, record)
+}

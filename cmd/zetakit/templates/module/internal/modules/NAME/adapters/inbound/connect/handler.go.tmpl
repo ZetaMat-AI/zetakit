@@ -1,0 +1,40 @@
+package connect
+
+import (
+	"context"
+
+	v1 "{{.Module}}/gen/go/{{.Name}}/v1"
+	pb "{{.Module}}/gen/go/{{.Name}}/v1/{{.Name}}v1connect"
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+)
+
+// Handler adapts Connect and gRPC requests to application ports.
+type Handler struct {
+	commands inbound.Commands
+	queries  inbound.Queries
+}
+
+var _ pb.{{.Title}}ServiceHandler = (*Handler)(nil)
+
+// New binds the application ports.
+func New(commands inbound.Commands, queries inbound.Queries) *Handler {
+	return &Handler{commands: commands, queries: queries}
+}
+
+// Put saves one record.
+func (h *Handler) Put(ctx context.Context, req *v1.PutRequest) (*v1.PutResponse, error) {
+	if err := h.commands.Put(ctx, domain.Record{ID: req.GetId(), Name: req.GetName()}); err != nil {
+		return nil, err
+	}
+	return &v1.PutResponse{}, nil
+}
+
+// Get looks up a record by ID.
+func (h *Handler) Get(ctx context.Context, req *v1.GetRequest) (*v1.GetResponse, error) {
+	record, err := h.queries.Get(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.GetResponse{Id: record.ID, Name: record.Name}, nil
+}

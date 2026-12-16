@@ -1,0 +1,70 @@
+ZETAKIT ?= {{if .Local}}go run github.com/ZetaMat-AI/zetakit/cmd/zetakit{{else}}zetakit{{end}}
+GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+SERVICE ?= server
+CONFIG ?=
+TO ?=
+NAME ?=
+export SERVICE CONFIG NAME TO
+
+.PHONY: help run server gateway fx fx-all architecture add-module add-client doctor generate fmt lint test build check
+
+help: ## 显示命令
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+server: ## 启动 Server，可指定 CONFIG=configs/server.mixed.yaml
+	@$(MAKE) --no-print-directory run SERVICE=server
+
+gateway: ## 启动纯远程 Gateway
+	@$(MAKE) --no-print-directory run SERVICE=gateway
+
+run: ## 启动服务，默认 SERVICE=server，可指定 CONFIG
+fx: ## 校验指定 SERVICE 和 CONFIG 的 Fx 依赖，不启动服务
+run fx:
+	@case "$$SERVICE" in ''|*[!a-z0-9_]*) echo "invalid SERVICE" >&2; exit 2;; esac; \
+	set --; \
+	if [ "$@" = fx ]; then set -- -check-fx; fi; \
+	if [ -n "$$CONFIG" ]; then set -- "$$@" -config "$$CONFIG"; fi; \
+	exec go run "./cmd/$$SERVICE" "$$@"
+
+add-module: ## 生成并注册模块，例如 make add-module NAME=order
+	@test -n "$$NAME" || { echo "usage: make add-module NAME=order" >&2; exit 2; }
+	$(ZETAKIT) add module "$$NAME"
+
+add-client: ## 注册下游，例如 make add-client NAME=inventory TO=order
+	@test -n "$$NAME" && test -n "$$TO" || { echo "usage: make add-client NAME=inventory TO=order" >&2; exit 2; }
+	$(ZETAKIT) add client "$$NAME" --to "$$TO"
+
+doctor: ## 检查工具、依赖清单和服务装配
+	$(ZETAKIT) doctor
+
+architecture: ## 检查分层、客户端与网关隔离
+	go run ./dagger/architecture
+
+fx-all: ## 扫描所有入口及配置变体
+	go run ./dagger/fx
+
+generate: ## 生成 Go 消息、Connect 契约、入站和出站端口、适配器和 Fx 装配
+	@files=$$(find api/proto -type f -name '*.proto' -print -quit) || exit 1; \
+	if [ -z "$$files" ]; then echo "api/proto 下暂无 .proto 文件，跳过生成"; exit 0; fi; \
+	buf lint && buf generate && $(ZETAKIT) generate
+
+fmt: ## 格式化手写 Go 代码
+	find cmd internal -type f -name '*.go' ! -name '*.gen.go' -exec gofmt -w {} +
+
+lint: ## 运行 gofmt、go vet、golangci-lint 和 Buf 检查
+	@files=$$(gofmt -l cmd internal) || exit 1; \
+	if [ -n "$$files" ]; then echo "$$files" >&2; exit 1; fi
+	go vet ./...
+	$(GOLANGCI_LINT) run --config .golangci.yml ./...
+	@files=$$(find api/proto -type f -name '*.proto' -print -quit) || exit 1; \
+	if [ -n "$$files" ]; then buf lint; fi
+
+test: ## 运行 Go 测试和竞态检测
+	go test -race -count=1 ./...
+
+build: ## 编译检查当前 Go 模块
+	go build ./...
+
+check: lint test build architecture fx-all ## 校验代码、依赖边界和所有 Fx 入口
+	go mod tidy -diff
+	go mod verify

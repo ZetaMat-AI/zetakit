@@ -1,0 +1,11 @@
+// Command gateway runs only remote routes.
+package main
+
+import (
+	"{{.Module}}/internal/bootstrap"
+	"{{.Module}}/internal/bootstrap/gateway"
+)
+
+func main() {
+	bootstrap.Run(gateway.Name, gateway.Assemble)
+}

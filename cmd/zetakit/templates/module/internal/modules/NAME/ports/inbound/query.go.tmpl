@@ -1,0 +1,17 @@
+package inbound
+
+import (
+	"context"
+
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+)
+
+// Getter retrieves a record by ID.
+type Getter interface {
+	Get(context.Context, string) (domain.Record, error)
+}
+
+// Queries groups the module's read operations.
+type Queries interface {
+	Getter
+}

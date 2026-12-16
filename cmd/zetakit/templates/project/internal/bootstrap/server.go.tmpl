@@ -1,0 +1,58 @@
+package bootstrap
+
+import (
+	"context"
+	"log/slog"
+
+	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/connectserver"
+	"github.com/ZetaMat-AI/zetakit/httpserver"
+	"github.com/labstack/echo/v5"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+type serverParams struct {
+	fx.In
+	Lifecycle fx.Lifecycle
+	Shutdown  fx.Shutdowner
+	Config    config.Config
+	Router    *echo.Echo
+	Server    *connect.Server
+	Logger    *slog.Logger
+	Checks    []ReadyCheck `group:"ready_checks"`
+}
+
+func registerServer(p serverParams) error {
+	connectserver.MountEcho(p.Router, p.Server)
+	ready := &readiness{checks: p.Checks}
+	p.Router.GET("/healthz", probe(nil))
+	p.Router.GET("/readyz", probe(ready.ready))
+	srv, err := httpserver.New(p.Router,
+		httpserver.WithAddr(p.Config.Server.Address),
+		httpserver.WithHTTP2(),
+		httpserver.WithErrorHandler(func(err error) {
+			ready.started.Store(false)
+			p.Logger.Error("server stopped unexpectedly")
+			if err := p.Shutdown.Shutdown(fx.ExitCode(1)); err != nil {
+				p.Logger.Error("shutdown failed")
+			}
+		}),
+	)
+	if err != nil {
+		return err
+	}
+	p.Lifecycle.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error {
+			if err := srv.Start(ctx); err != nil {
+				return err
+			}
+			ready.started.Store(true)
+			p.Logger.InfoContext(ctx, "service listening", "address", srv.Addr())
+			return nil
+		},
+		OnStop: func(ctx context.Context) error { ready.started.Store(false); return srv.Shutdown(ctx) },
+	})
+	return nil
+}

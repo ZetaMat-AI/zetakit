@@ -1,0 +1,17 @@
+package inbound
+
+import (
+	"context"
+
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+)
+
+// Putter creates or replaces a record.
+type Putter interface {
+	Put(context.Context, domain.Record) error
+}
+
+// Commands groups the module's write operations.
+type Commands interface {
+	Putter
+}

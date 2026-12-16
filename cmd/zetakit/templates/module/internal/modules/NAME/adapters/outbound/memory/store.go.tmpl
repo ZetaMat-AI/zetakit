@@ -1,0 +1,42 @@
+package memory
+
+import (
+	"context"
+	"sync"
+
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
+)
+
+// Store holds records for the lifetime of the process.
+type Store struct {
+	mu      sync.RWMutex
+	records map[string]domain.Record
+}
+
+var _ outbound.Store = (*Store)(nil)
+
+// New initializes an empty store.
+func New() *Store { return &Store{records: make(map[string]domain.Record)} }
+
+// Save inserts or replaces a record.
+func (s *Store) Save(ctx context.Context, record domain.Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.records[record.ID] = record
+	return nil
+}
+
+// Find returns a copy of the record.
+func (s *Store) Find(ctx context.Context, id string) (domain.Record, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Record{}, false, err
+	}
+	record, found := s.records[id]
+	return record, found, nil
+}

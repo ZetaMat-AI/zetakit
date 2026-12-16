@@ -1,0 +1,159 @@
+package main
+
+import "strings"
+
+const (
+	kitModule   = "github.com/ZetaMat-AI/zetakit"
+	kitIdentity = kitModule + "/identity"
+	kitError    = kitModule + "/apperr"
+)
+
+type rules struct {
+	module string
+	std    map[string]bool
+}
+
+// violation checks the importing module and layer, including nested packages.
+// A dependency may be aliased, blank-imported or dot-imported.
+func (r rules) violation(owner, dir, dep string) string {
+	pkg := r.module + "/" + modulesDir + "/" + owner + "/" + dir
+	if r.invalidSQLCImport(pkg, dep) {
+		return "sqlc 生成包只能由所属模块的 adapters/outbound/postgres 适配器导入"
+	}
+	switch dir {
+	case permissionLayer:
+		if dep == kitIdentity {
+			return ""
+		}
+		return "共享权限声明只能依赖 zetakit/identity，RPC 绑定请放在 adapters/inbound/permission.go"
+	case inboundLayer:
+		if r.procedurePolicyDependency(owner, dep) {
+			return ""
+		}
+		return "RPC 权限映射只能依赖本模块的生成 Connect 契约、application/permission 和 zetakit/identity"
+	}
+	if within(dep, "go.uber.org/fx") {
+		return "业务模块禁止直接使用 Fx，请在 internal/bootstrap 装配依赖"
+	}
+
+	modules := r.module + "/" + modulesDir + "/"
+	if target, local := strings.CutPrefix(dep, modules); local {
+		other, _, _ := strings.Cut(target, "/")
+		if other != owner {
+			return "禁止导入其他业务模块的内部实现，请在 adapters/outbound 使用生成契约"
+		}
+	}
+	layer, _, _ := strings.Cut(dir, "/")
+	if other, ok := r.generatedModule(dep); ok && other != owner && !within(dir, outboundLayer) {
+		return "只有 adapters/outbound 可以引用其他模块的生成契约"
+	}
+
+	if layer == "inbound" || layer == "outbound" {
+		return "实现放入 adapters，接口放入 ports"
+	}
+	if layer != "domain" && layer != "application" && layer != "ports" {
+		return ""
+	}
+	if within(dep, "database/sql") || within(dep, r.module+"/pkg/sql") {
+		return "核心层禁止直接访问数据库，请在 adapters/outbound 实现数据访问"
+	}
+	if within(dep, "connectrpc.com/connect") || within(dep, r.module+"/gen/go") {
+		return "核心层禁止依赖 ConnectRPC 或生成代码，请在 adapters/inbound 或 adapters/outbound 转换协议"
+	}
+	if within(dep, "net/http") || within(dep, "log/slog") {
+		return "核心层禁止依赖 HTTP 或日志包"
+	}
+	own := modules + owner + "/"
+	if layer == "domain" && dep == kitModule+"/aggregate" {
+		return ""
+	}
+	if r.std[dep] || within(dep, own+"domain") {
+		return ""
+	}
+	if (layer == "ports" || layer == "application") && within(dep, own+"ports") {
+		return ""
+	}
+	if layer == "application" && r.applicationDependency(dep, own) {
+		return ""
+	}
+	return layer + " 禁止直接依赖该包，请检查核心层导入约束"
+}
+
+func (r rules) procedurePolicyDependency(owner, dep string) bool {
+	policies := r.module + "/" + modulesDir + "/" + owner + "/" + permissionLayer
+	if dep == policies || dep == kitIdentity {
+		return true
+	}
+	target, generated := r.generatedModule(dep)
+	return generated && target == owner && strings.HasSuffix(dep, "connect")
+}
+
+func (r rules) generatedModule(dep string) (string, bool) {
+	relative, ok := strings.CutPrefix(dep, r.module+"/gen/go/")
+	owner, _, _ := strings.Cut(relative, "/")
+	return owner, ok
+}
+
+func (r rules) applicationDependency(dep, own string) bool {
+	return within(dep, own+"application") ||
+		dep == "golang.org/x/sync/errgroup" ||
+		dep == kitIdentity ||
+		dep == kitError
+}
+
+func within(pkg, root string) bool {
+	return pkg == root || strings.HasPrefix(pkg, root+"/")
+}
+
+// invalidSQLCImport limits generated models to their owning adapter. Match
+// whole path segments so a similarly named package cannot bypass the check.
+func (r rules) invalidSQLCImport(pkg, dep string) bool {
+	prefix := r.module + "/" + modulesDir + "/"
+	relative, local := strings.CutPrefix(dep, prefix)
+	if !local {
+		return false
+	}
+	owner, dir, _ := strings.Cut(relative, "/")
+	const adapter = "adapters/outbound/postgres"
+	if !within(dir, adapter+"/sqlc") {
+		return false
+	}
+	return pkg != prefix+owner+"/"+adapter
+}
+
+// Check the library separately because ./... skips nested Go modules.
+func (r rules) kitDependency(pkg, dep string) bool {
+	if within(dep, r.module) || within(dep, "go.uber.org/fx") {
+		return true
+	}
+	standard := r.std[dep] && !within(dep, "database/sql")
+	switch pkg {
+	case kitIdentity:
+		return !standard && dep != kitError && dep != kitModule+"/set"
+	case kitModule + "/ipset":
+		return !standard && dep != kitModule+"/set"
+	case kitModule + "/logging":
+		return !standard && dep != kitModule+"/requestid"
+	case kitModule + "/aggregate", kitModule + "/event", kitModule + "/httpserver", kitModule + "/requestid", kitModule + "/messaging", kitModule + "/set", kitError:
+		return !standard
+	default:
+		return false
+	}
+}
+
+// sharedDependency also catches protocol dependencies introduced by helpers
+// that the application layer is allowed to import directly.
+func (r rules) sharedDependency(pkg, dep string) bool {
+	if r.invalidSQLCImport(pkg, dep) {
+		return true
+	}
+	path := strings.TrimPrefix(pkg, r.module+"/")
+	if within(path, "pkg") {
+		return within(dep, r.module+"/internal") || within(dep, r.module+"/gen") || within(dep, "go.uber.org/fx")
+	}
+	_, dir, _ := strings.Cut(strings.TrimPrefix(path, modulesDir+"/"), "/")
+	if !within(dir, "application") && !within(dir, "domain") && !within(dir, "ports") {
+		return false
+	}
+	return within(dep, "connectrpc.com/connect") || within(dep, "google.golang.org/grpc") || within(dep, kitModule+"/connecterr")
+}

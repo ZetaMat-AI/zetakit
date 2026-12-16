@@ -1,0 +1,89 @@
+// Package clients provides Fx bindings for generated RPC clients.
+package clients
+
+import (
+	"fmt"
+
+	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/connectclient"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+// InterceptorFactory supplies credentials or tracing for explicitly selected targets.
+// Return nil for targets that should not receive the interceptor.
+type InterceptorFactory func(name string, target config.Target) connect.ClientInterceptor
+
+// Hooks contains project-provided, target-scoped client interceptors.
+type Hooks struct {
+	fx.In
+	Factories []InterceptorFactory `group:"client_interceptors"`
+}
+
+func (h Hooks) option(name string, target config.Target) connectclient.Option {
+	var chain []connect.ClientInterceptor
+	for _, factory := range h.Factories {
+		if interceptor := factory(name, target); interceptor != nil {
+			chain = append(chain, interceptor)
+		}
+	}
+	return connectclient.WithInterceptors(chain...)
+}
+
+// Provide binds a generated client type to its own transport. Only local
+// clients require a registered server. Remote clients own their idle pools.
+func Provide[T any](name string, target config.Target, create func(*connect.Client) T) fx.Option {
+	switch target.Mode {
+	case config.Local:
+		return fx.Provide(func(server *connect.Server, hooks Hooks) (T, error) {
+			client, err := connectclient.NewInProcess(server, hooks.option(name, target))
+			if err != nil {
+				var zero T
+				return zero, err
+			}
+			return create(client.Connect), nil
+		})
+	case config.Remote:
+		return fx.Provide(func(lifecycle fx.Lifecycle, hooks Hooks) (T, error) {
+			client, err := connectclient.NewRemote(
+				target.Endpoint,
+				hooks.option(name, target),
+				connectclient.WithUnaryTimeout(target.Timeout),
+				connectclient.WithStreamTimeout(target.StreamTimeout),
+			)
+			if err != nil {
+				var zero T
+				return zero, err
+			}
+			lifecycle.Append(fx.StopHook(client.CloseIdleConnections))
+			return create(client.Connect), nil
+		})
+	default:
+		return fx.Error(fmt.Errorf("cannot provide a client for mode %q", target.Mode))
+	}
+}
+
+// Bindings maps direct dependencies to their generated client providers.
+type Bindings map[string]func(config.Target) fx.Option
+
+// Resolve reuses clients supplied by routes. Extra clients never mount routes.
+func (b Bindings) Resolve(cfg config.Config) (fx.Option, error) {
+	var options []fx.Option
+	for name := range cfg.Clients {
+		if _, ok := b[name]; !ok {
+			return nil, fmt.Errorf("undeclared client %q", name)
+		}
+	}
+	for name, bind := range b {
+		if _, provided := cfg.Modules[name]; provided {
+			continue
+		}
+		target, ok := cfg.Clients[name]
+		if !ok {
+			return nil, fmt.Errorf("missing clients.%s", name)
+		}
+		options = append(options, bind(target))
+	}
+	return fx.Options(options...), nil
+}

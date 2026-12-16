@@ -1,0 +1,33 @@
+// Package router handles forwarding to remote RPC services.
+package router
+
+import (
+	"context"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/apperr"
+	"github.com/ZetaMat-AI/zetakit/connecterr"
+)
+
+const relayHeader = "X-ZetaKit-Relay"
+
+// Forward allows one gateway hop per RPC. The generated client handles the
+// request as a typed server handler, retaining the original procedure path.
+func Forward(service string) connect.ServerInterceptor {
+	prefix := "/" + service + "/"
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			if !strings.HasPrefix(spec.Procedure, prefix) {
+				return next(ctx, spec, stream)
+			}
+			info, ok := connect.CallInfoForServerContext(ctx)
+			if !ok || info.RequestHeader().Has(relayHeader) {
+				return apperr.New(apperr.FailedPrecondition, "RPC forwarding loop")
+			}
+			ctx, clientInfo := connect.NewClientContext(ctx)
+			clientInfo.RequestHeader().Set(relayHeader, "1")
+			return connecterr.FromConnect(next(ctx, spec, stream))
+		}
+	}
+}

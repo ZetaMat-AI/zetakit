@@ -1,0 +1,101 @@
+// Command fx discovers the buildable commands and checks their real Fx graphs.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	log.SetFlags(0)
+	if err := check(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func check() error {
+	dir := flag.String("dir", ".", "Go module root")
+	flag.Parse()
+	if err := os.Chdir(*dir); err != nil {
+		return err
+	}
+	list := exec.Command("go", "list", "-json", "./cmd/...")
+	list.Stderr = os.Stderr
+	data, err := list.Output()
+	if err != nil {
+		return fmt.Errorf("扫描 cmd: %w", err)
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	var failures []error
+	var count int
+	for {
+		var pkg command
+		err := decoder.Decode(&pkg)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if pkg.Name != "main" {
+			continue
+		}
+		count++
+		if err := pkg.check(); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", pkg.ImportPath, err))
+		}
+	}
+	if count == 0 {
+		return errors.New("cmd 下没有可检查的入口")
+	}
+	return errors.Join(failures...)
+}
+
+func (pkg command) check() error {
+	kind, err := pkg.entrypoint()
+	if err != nil {
+		return err
+	}
+	if err := pkg.validate(); err != nil {
+		return err
+	}
+	if kind == "RunWorker" {
+		return nil
+	}
+
+	// Worker YAML is shared by worker commands and has a different schema.
+	variants, err := filepath.Glob(filepath.Join("configs", filepath.Base(pkg.Dir)+".*.yaml"))
+	if err != nil {
+		return err
+	}
+	for _, path := range variants {
+		if strings.HasSuffix(path, ".worker.yaml") {
+			continue
+		}
+		if err := pkg.validate("-config", path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (pkg command) validate(args ...string) error {
+	cmd := exec.Command("go", append([]string{"run", pkg.ImportPath, "-check-fx"}, args...)...)
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s %s", pkg.ImportPath, output)
+	return nil
+}

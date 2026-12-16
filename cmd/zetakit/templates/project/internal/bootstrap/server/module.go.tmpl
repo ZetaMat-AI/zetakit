@@ -1,0 +1,35 @@
+// Package server can host local implementations and remote routes together.
+package server
+
+import (
+	"maps"
+
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/bootstrap/gateway"
+	"{{.Module}}/internal/clients"
+	"{{.Module}}/internal/platform/config"
+)
+
+// Name selects the default YAML configuration.
+const Name = "server"
+
+// Assemble selects only the modules listed in the active profile.
+func Assemble(cfg config.Config) (fx.Option, error) {
+	routes, err := gateway.Routes(cfg.Modules, modules)
+	if err != nil {
+		return nil, err
+	}
+	needed := clients.Bindings{}
+	for name, target := range cfg.Modules {
+		if target.Mode != config.Local {
+			continue
+		}
+		maps.Copy(needed, dependencies[name])
+	}
+	extra, err := needed.Resolve(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return fx.Options(routes, extra), nil
+}

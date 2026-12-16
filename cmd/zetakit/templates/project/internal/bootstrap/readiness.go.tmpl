@@ -1,0 +1,48 @@
+package bootstrap
+
+import (
+	"context"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/ZetaMat-AI/zetakit/requestid"
+	"github.com/labstack/echo/v5"
+)
+
+// ReadyCheck must honor cancellation and return nil when the dependency is ready.
+type ReadyCheck func(context.Context) error
+
+type readiness struct {
+	started atomic.Bool
+	checks  []ReadyCheck
+}
+
+func (r *readiness) ready(ctx context.Context) bool {
+	if !r.started.Load() {
+		return false
+	}
+	if len(r.checks) == 0 {
+		return true
+	}
+	const budget = time.Second
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	for _, check := range r.checks {
+		if check(ctx) != nil || ctx.Err() != nil {
+			return false
+		}
+	}
+	return r.started.Load()
+}
+
+func probe(ready func(context.Context) bool) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := requestid.New(c.Request().Context())
+		c.Response().Header().Set(requestid.Header, requestid.FromContext(ctx))
+		if ready != nil && !ready(ctx) {
+			return c.NoContent(http.StatusServiceUnavailable)
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
+}

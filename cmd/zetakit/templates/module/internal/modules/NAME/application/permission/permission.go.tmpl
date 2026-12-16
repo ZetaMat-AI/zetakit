@@ -1,0 +1,32 @@
+// Package permission defines the {{.Name}} record permissions and use case policies.
+package permission
+
+import "github.com/ZetaMat-AI/zetakit/identity"
+
+const (
+	// ReadPermission grants access to record queries.
+	ReadPermission identity.Code = "{{.Name}}:record:read"
+	// WritePermission allows creating or replacing a record.
+	WritePermission identity.Code = "{{.Name}}:record:write"
+)
+
+var (
+	// GetPolicy requires explicit read access.
+	GetPolicy = identity.Has(ReadPermission)
+	// PutPolicy requires explicit write access.
+	PutPolicy = identity.Has(WritePermission)
+)
+
+// Policies holds the effective rules for a single application instance.
+type Policies struct {
+	Get identity.Policy
+	Put identity.Policy
+}
+
+// For returns explicit public policies for the anonymous development profile.
+func For(enabled bool) Policies {
+	if !enabled {
+		return Policies{Get: identity.Public(), Put: identity.Public()}
+	}
+	return Policies{Get: GetPolicy, Put: PutPolicy}
+}

@@ -1,0 +1,21 @@
+package gateway
+
+import (
+	"testing"
+
+	"connectrpc.com/connect/v2"
+	"go.uber.org/fx"
+)
+
+func TestForwardRequiresClient(t *testing.T) {
+	type client struct{}
+	route := forward("test.v1.Service", func(*connect.Server, *client) {})
+	server := fx.Supply(connect.NewServer())
+
+	if err := fx.ValidateApp(fx.NopLogger, server, route); err == nil {
+		t.Fatal("expected a missing client dependency")
+	}
+	if err := fx.ValidateApp(fx.NopLogger, server, route, fx.Supply(&client{})); err != nil {
+		t.Fatalf("forward with client: %v", err)
+	}
+}

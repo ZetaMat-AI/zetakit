@@ -1,0 +1,39 @@
+version: "2"
+
+linters:
+  # make lint runs go vet separately.
+  default: none
+  enable:
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - errcheck
+    - errorlint
+    - ineffassign
+    - modernize
+    - nilerr
+    - nolintlint
+    - revive
+    - sloglint
+    - staticcheck
+    - unused
+  settings:
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+    revive:
+      rules:
+        - name: context-as-argument
+        - name: early-return
+          arguments: [preserve-scope]
+        - name: exported
+        - name: filename-format
+          arguments: ['^[a-z][a-z0-9_]*\.go$']
+        - name: indent-error-flow
+          arguments: [preserve-scope]
+        - name: receiver-naming
+        - name: var-naming
+    sloglint:
+      static-msg: true
+  exclusions:
+    generated: strict

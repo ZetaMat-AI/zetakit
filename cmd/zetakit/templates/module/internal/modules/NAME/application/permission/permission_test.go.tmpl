@@ -1,0 +1,57 @@
+package permission_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/ZetaMat-AI/zetakit/identity"
+
+	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+)
+
+func TestRecordPermissions(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		caller           identity.Principal
+		wantGet, wantPut error
+	}{
+		{
+			name:    "anonymous",
+			wantGet: identity.ErrUnauthenticated,
+			wantPut: identity.ErrUnauthenticated,
+		},
+		{
+			name:    "no grants",
+			caller:  identity.New("visitor"),
+			wantGet: identity.ErrForbidden,
+			wantPut: identity.ErrForbidden,
+		},
+		{
+			name:    "read only",
+			caller:  identity.New("reader", permission.ReadPermission),
+			wantPut: identity.ErrForbidden,
+		},
+		{
+			name:    "write only",
+			caller:  identity.New("writer", permission.WritePermission),
+			wantGet: identity.ErrForbidden,
+		},
+		{
+			name:   "read and write",
+			caller: identity.New("editor", permission.ReadPermission, permission.WritePermission),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.caller.Subject != "" {
+				ctx = identity.WithPrincipal(ctx, tc.caller)
+			}
+			if err := identity.Require(ctx, permission.GetPolicy); !errors.Is(err, tc.wantGet) {
+				t.Errorf("Get: got %v, want %v", err, tc.wantGet)
+			}
+			if err := identity.Require(ctx, permission.PutPolicy); !errors.Is(err, tc.wantPut) {
+				t.Errorf("Put: got %v, want %v", err, tc.wantPut)
+			}
+		})
+	}
+}

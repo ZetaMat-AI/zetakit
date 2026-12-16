@@ -1,0 +1,12 @@
+// Command {{.Name}} runs only the {{.Name}} service.
+package main
+
+import (
+	"{{.Module}}/internal/bootstrap"
+	service "{{.Module}}/internal/bootstrap/{{.Name}}"
+	client "{{.Module}}/internal/clients/{{.Name}}"
+)
+
+func main() {
+	bootstrap.Run(client.Name, bootstrap.Only(service.Module, service.Clients, service.Permissions()))
+}

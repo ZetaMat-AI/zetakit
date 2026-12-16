@@ -1,0 +1,98 @@
+# {{.Name}} · {{.Title}}Service
+
+[开发入口](../README.md) · [增加方法或更换存储](../development.md) · [部署与跨模块调用](../runtime.md)
+
+独立入口 [cmd/{{.Name}}](../../cmd/{{.Name}}/main.go) 读取 [{{.Name}}.yaml](../../configs/{{.Name}}.yaml)。[Proto](../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 定义服务，[客户端](../../internal/clients/{{.Name}}/client.go) 提供 `{{.Title}}ServiceClient`，[Fx 装配](../../internal/bootstrap/{{.Name}}/module.go) 只创建一个内存实例，分别对外提供读取和写入能力。
+
+## AI 开发顺序
+
+{{if .Annotated}}1. 从[自动生成的方法表](../../internal/modules/{{.Name}}/AGENTS.md)找到目标方法和授权条件。改 RPC 时先改 Proto 并执行 `make generate`，再检查新骨架。{{else}}1. 从 Proto 和入口映射定位方法。更新对应的手写端口、Handler 和策略。{{end}}
+2. 在 `internal/modules/{{.Name}}` 找到最接近的现有测试。先写成功和拒绝场景，再在对应的读写服务上实现方法。不要为每个 RPC 新建 Service。
+3. 变更业务规则时核对旧值、并发冲突和资源归属。新增依赖时修改构造函数和 `internal/bootstrap/{{.Name}}/module.go`。执行 `go test -race -count=1 ./internal/modules/{{.Name}}/...` 和 `make fx SERVICE={{.Name}}`。
+4. 本页由 `add module` 初始化，后续由团队维护。业务落地后将初始示例替换成已确认的领域规则、数据来源、授权例外和验收方法。不要在本页重复维护自动生成的方法清单。
+
+## 目录与修改点
+
+```text
+internal/modules/{{.Name}}/
+├── domain/record.go                  Record.Valid 负责字段规则
+├── application/
+│   ├── command/
+│   │   ├── service.go               写服务、接口断言和构造函数
+│   │   └── put.go                   写入用例
+│   ├── query/
+│   │   ├── service.go               读服务、接口断言和构造函数
+│   │   └── get.go                   查询用例
+│   └── permission/
+│       ├── permission.go            权限码和操作策略
+│       └── permission_test.go       身份与授权示例
+├── ports/
+│   ├── inbound/command.go            Putter → Commands
+│   ├── inbound/query.go              Getter → Queries
+│   └── outbound/store.go             Reader、Writer 和组合接口 Store
+└── adapters/
+    ├── inbound/permission.go         RPC 方法与策略绑定
+    ├── inbound/connect/handler.go    协议转换
+    └── outbound/memory/store.go      进程内存储
+```
+
+## 初始行为与维护范围
+
+本页记录这个模块的起始实现。修改业务后同步更新数据归属、实际入口、操作语义和验证方法。只保留模块特有的约定。
+
+- **写入**。[Handler](../../internal/modules/{{.Name}}/adapters/inbound/connect/handler.go) 将请求转换为用例输入。[Put](../../internal/modules/{{.Name}}/application/command/put.go) 校验 ID 和名称，任一为空白则返回 InvalidArgument，不能调用 Save。相同 ID 再次保存会覆盖原值。
+- **读取**。[Get](../../internal/modules/{{.Name}}/application/query/get.go) 拒绝空白 ID。Find 返回错误时先传播错误，只有查询成功且未命中时才返回 NotFound。
+- **边界**。[字段校验](../../internal/modules/{{.Name}}/domain/record.go) 只用去除空白后的文本判断有效性，存储和查找使用原始 ID。`"a"` 和 `" a "` 是不同的键。默认未启用认证，进程重启后数据清空。
+
+## 领域边界
+
+当前 `Record.Valid` 只检查字段，`Put` 允许覆盖。新增规则时先在 `domain` 包内补测试。如果规则依赖旧状态或多条明细，按[领域指南](../domain.md)定义聚合和写侧加载接口。改为按版本保存后，更新本页的覆盖语义、并发冲突和验证方法。需要历史查询或可靠投递时，分别记录开关、迁移和失败处理。
+
+## 读写端口
+
+[写入接口](../../internal/modules/{{.Name}}/ports/inbound/command.go) 按能力组合成 `Commands`，[查询接口](../../internal/modules/{{.Name}}/ports/inbound/query.go) 组合成 `Queries`。Handler 只注入这两个接口。每个模块的 `command.Service` 和 `query.Service` 各注册一次。{{if .Annotated}}修改 Proto 并运行 `make generate` 后，打开对应的用例文件实现业务逻辑。[入站装配](../../internal/bootstrap/{{.Name}}/inbound.gen.go)、入站接口、DTO、Handler 和权限由生成器维护。存储依赖在 [module.go](../../internal/bootstrap/{{.Name}}/module.go) 调整。{{else}}新增方法时，扩展对应接口并在同一个 Service 上实现方法。{{end}}
+
+[出站端口](../../internal/modules/{{.Name}}/ports/outbound/store.go) 将 `Find` 放在 `Reader`，将 `Save` 放在 `Writer`。查询和写入服务各自只依赖一个小接口。`Store` 嵌入两者，供内存适配器检查是否同时实现读写。切换独立读库和写库时，在 Fx 中分别绑定两个实现。
+
+## 读写权限
+
+{{if .Annotated}}编辑 [{{.Name}}.proto](../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 的 `(zetakit.v1.method)`，再执行 `make generate`。初始策略只校验权限码，未限制端别。若增加 `(zetakit.v1.allow)`，逐项检查新旧方法是否应继承，并为敏感方法测试 `inherit: false`。{{else}}本服务使用手写策略。改权限时同步更新方法映射和用例测试。{{end}}见 [Proto 契约与权限](../proto.md)。
+
+调整下表时同时记录端别、服务授权例外和资源范围。现有名称是示例，接入 IAM 时核对实际授权。
+
+[权限定义](../../internal/modules/{{.Name}}/application/permission/permission.go) 使用 `github.com/ZetaMat-AI/zetakit/identity`。读写独立，获得写权限不会自动获得读权限。
+
+| 用例 | 策略 | 所需权限码 |
+| --- | --- | --- |
+| Get | `{{if .Annotated}}permission.For(true).Get{{else}}permission.GetPolicy{{end}}` | `{{.Name}}:record:read` |
+| Put | `{{if .Annotated}}permission.For(true).Put{{else}}permission.PutPolicy{{end}}` | `{{.Name}}:record:write` |
+
+在项目根目录运行权限测试，验证匿名访问和不同权限码的授权结果。{{if .Annotated}}全新克隆后先用 `make generate` 恢复本地 `permission_test.go`。{{end}}
+
+```sh
+go test -v -count=1 ./internal/modules/{{.Name}}/application/permission
+```
+
+[方法映射](../../internal/modules/{{.Name}}/adapters/inbound/permission.go) 将 RPC 常量绑定到策略。用例在访问存储前校验 `permission.For` 返回的有效策略。启用 `auth.enabled` 前先注册 [Authenticator](../runtime.md#扩展点)。新增 RPC 要同时验证方法映射和用例授权。参见[接入步骤](../development.md#权限如何接入)。
+
+下游客户端由 [clients.gen.go](../../internal/bootstrap/{{.Name}}/clients.gen.go) 管理。用 `zetakit add client <目标模块> --to {{.Name}}` 声明依赖，契约变化后用 `make generate` 同步，再按[装配指南](../runtime.md#跨模块协作)接入用例。
+
+## 初始接口验证
+
+在项目根目录执行。前一条命令只校验配置和依赖图，后一条启动独立服务。
+
+```sh
+make fx SERVICE={{.Name}}
+make run SERVICE={{.Name}}
+```
+
+在另一个终端执行以下 Connect JSON 请求。监听地址按生成时的默认值填写，调整过配置时请同步修改。
+
+```sh
+base=http://127.0.0.1:{{.Port}}/{{.Name}}.v1.{{.Title}}Service
+curl -i "$base/Put" -H 'Content-Type: application/json' -d '{"id":"check-1","name":"sample"}'
+curl -i "$base/Get" -H 'Content-Type: application/json' -d '{"id":"check-1"}'
+curl -i "$base/Get" -H 'Content-Type: application/json' -d '{"id":" "}'
+```
+
+预期依次为 200、200、400。第二次响应应包含写入的 ID 和名称。用例测试放在相应方法旁，执行 `go test -race -count=1 ./internal/modules/{{.Name}}/...`。没有测试文件时记录为未覆盖。

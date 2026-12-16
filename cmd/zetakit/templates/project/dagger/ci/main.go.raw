@@ -1,0 +1,47 @@
+// ProjectChecks checks for module boundaries and Fx dependency graphs.
+package main
+
+import (
+	"context"
+
+	"dagger/project-checks/internal/dagger"
+)
+
+type ProjectChecks struct {
+	Source *dagger.Directory
+}
+
+func New(
+	// +defaultPath="/"
+	// +ignore=["**/.git","**/.idea","**/.env*","**/node_modules","dagger/ci","**/*.pem","**/*.key"]
+	source *dagger.Directory,
+) *ProjectChecks {
+	return &ProjectChecks{Source: source}
+}
+
+// Architecture checks import boundaries and transitive dependencies.
+// +check
+func (m *ProjectChecks) Architecture(ctx context.Context) error {
+	return m.run(ctx, "./dagger/architecture")
+}
+
+// Fx validates service and worker graphs without starting them.
+// +check
+func (m *ProjectChecks) Fx(ctx context.Context) error {
+	return m.run(ctx, "./dagger/fx")
+}
+
+func (m *ProjectChecks) run(ctx context.Context, pkg string) error {
+	_, err := dag.Container().From("golang:1.27.4").
+		WithWorkdir("/src").
+		WithDirectory(".", m.Source, dagger.ContainerWithDirectoryOpts{
+			Include: []string{"**/zetakit.yaml", "**/*.go", "**/go.mod", "**/go.sum", "**/configs/*.yaml", "**/.gitkeep",
+				"zetakit/cmd/zetakit/templates/**"},
+		}).
+		WithMountedCache("/go/pkg/mod", dag.CacheVolume("project-checks-mod")).
+		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("project-checks-build")).
+		WithEnvVariable("GOFLAGS", "-mod=readonly").
+		WithExec([]string{"go", "run", pkg}).
+		Sync(ctx)
+	return err
+}

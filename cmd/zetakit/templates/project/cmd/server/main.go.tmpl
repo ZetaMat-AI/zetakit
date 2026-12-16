@@ -1,0 +1,11 @@
+// Command server runs the application.
+package main
+
+import (
+	"{{.Module}}/internal/bootstrap"
+	"{{.Module}}/internal/bootstrap/server"
+)
+
+func main() {
+	bootstrap.Run(server.Name, server.Assemble)
+}

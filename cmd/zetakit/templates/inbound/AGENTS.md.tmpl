@@ -1,0 +1,28 @@
+# {{.Title}}Service 开发指令
+
+由 ZetaKit 从 [{{.Name}}.proto](../../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 生成。不要手改本文件。先读[项目约定](../../../AGENTS.md)和[模块业务规则](../../../.agent/modules/{{.Name}}.md)。业务约束、数据归属和验收用例写入模块业务规则。
+
+## 定位用例
+
+以下是开启认证时的[方法策略](application/permission/permission.go)。用例文件相对于 `internal/modules/{{.Name}}/`。
+{{if .Grants}}
+服务授权为 {{range $i, $grant := .Grants}}{{if $i}} 或 {{end}}`{{$grant.Guide}}`{{end}}。标有“继承”的方法，满足任一服务授权或方法条件即可调用。
+{{end}}
+| RPC | 用例文件 | 方法条件 | 服务授权 |
+| --- | --- | --- | --- |
+{{range .Operations -}}
+| `{{.Name}}` | [{{.UseCasePath}}]({{.UseCasePath}}) | `{{.Access.Guide}}` | {{if .Access.SkipService}}关闭继承{{else if $.Grants}}继承{{else}}未配置{{end}} |
+{{end}}
+## 修改步骤
+
+1. 改契约或授权时先改 Proto，按[权限指南](../../../.agent/proto.md)核对调用端、服务授权和拒绝条件。从项目根执行 `make generate`，再回到上表定位用例。仅改业务行为时直接写用例测试。
+2. 在现有 `Service` 上实现方法，保留 `identity.Require`，结合可信身份检查资源归属。查询返回投影，写入通过[领域方法](../../../.agent/domain.md)保证状态合法。拒绝时不得写入或发事件。
+3. 需要外部数据时，在 `ports/outbound` 定义最小接口，在 `adapters/outbound` 实现。构造参数放入对应的 `service.go`，在[模块装配](../../bootstrap/{{.Name}}/module.go)绑定。不要修改生成的 Handler、入站端口、权限映射或 Fx 注册。
+4. 在项目根执行以下命令。新增接口时补充匿名、权限不足、成功和业务拒绝测试，确认失败路径没有多余调用。
+
+```sh
+go test -race -count=1 ./internal/modules/{{.Name}}/...
+make fx SERVICE={{.Name}}
+make check
+make doctor
+```

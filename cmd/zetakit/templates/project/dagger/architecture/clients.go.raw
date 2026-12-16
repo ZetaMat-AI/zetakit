@@ -1,0 +1,85 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// Apply each boundary only to packages present in this module.
+func (r rules) projectDependency(pkg, dep string) bool {
+	path := strings.TrimPrefix(pkg, r.module+"/")
+	switch {
+	case within(path, "internal/clients"):
+		return r.serverDependency(pkg, dep)
+	case path == "cmd/gateway":
+		return r.businessImplementation(pkg, dep)
+	case within(path, "pkg"), within(path, modulesDir):
+		return r.sharedDependency(pkg, dep)
+	default:
+		return false
+	}
+}
+
+// ZetaKit owns the checksums for optional packages the application does not use.
+func (r rules) checkKit() error {
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", kitModule)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("查找 ZetaKit: %w", err)
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return fmt.Errorf("缺少 ZetaKit 模块目录")
+	}
+	return checkEdges(dir, "ZetaKit", `{{.ImportPath}} {{join .Deps " "}}`, r.kitDependency, "./...")
+}
+
+// Go includes direct and transitive imports in .Deps for the active build.
+func checkDependencies(label string, blocked func(pkg, dep string) bool, patterns ...string) error {
+	return checkEdges(".", label, `{{.ImportPath}} {{join .Deps " "}}`, blocked, patterns...)
+}
+
+// Bootstrap may transitively include sqlc through a store, but must never
+// import its generated types directly.
+func (r rules) checkSQLCImports() error {
+	return checkEdges(".", "sqlc 直接导入", `{{.ImportPath}} {{join .Imports " "}}`, r.invalidSQLCImport, "./...")
+}
+
+func checkEdges(dir, label, format string, blocked func(pkg, dep string) bool, patterns ...string) error {
+	args := append([]string{"list", "-f", format}, patterns...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("列出%s依赖失败: %w", label, err)
+	}
+	if len(output) == 0 {
+		return fmt.Errorf("未找到可检查的%s包", label)
+	}
+
+	for line := range strings.Lines(string(output)) {
+		pkg, deps, _ := strings.Cut(line, " ")
+		for dep := range strings.FieldsSeq(deps) {
+			if blocked(pkg, dep) {
+				return fmt.Errorf("%s %s 禁止依赖 %s", label, pkg, dep)
+			}
+		}
+	}
+	return nil
+}
+
+func (r rules) serverDependency(_ string, dep string) bool {
+	path, local := strings.CutPrefix(dep, r.module+"/")
+	if !local {
+		return within(dep, "github.com/labstack/echo")
+	}
+	return within(path, modulesDir) ||
+		within(path, "internal/bootstrap") ||
+		within(path, "internal/gateway") ||
+		within(path, "internal/platform/auth") ||
+		within(path, "internal/platform/server")
+}

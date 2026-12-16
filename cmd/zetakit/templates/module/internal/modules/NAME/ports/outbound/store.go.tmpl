@@ -1,0 +1,23 @@
+package outbound
+
+import (
+	"context"
+
+	"{{.Module}}/internal/modules/{{.Name}}/domain"
+)
+
+// Reader distinguishes missing records from storage errors.
+type Reader interface {
+	Find(context.Context, string) (domain.Record, bool, error)
+}
+
+// Writer saves records without requiring read access.
+type Writer interface {
+	Save(context.Context, domain.Record) error
+}
+
+// Store combines both capabilities for adapters that implement both.
+type Store interface {
+	Reader
+	Writer
+}

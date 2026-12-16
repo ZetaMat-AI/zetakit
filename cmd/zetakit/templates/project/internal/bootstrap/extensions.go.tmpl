@@ -1,0 +1,13 @@
+package bootstrap
+
+import (
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+// Extensions is the project's composition point for auth.Authenticator,
+// readiness checks and telemetry providers. Keep business modules out of it.
+func Extensions(_ config.Config) fx.Option {
+	return fx.Options()
+}

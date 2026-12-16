@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package zetakit.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "{{.Module}}/gen/go/zetakit/v1;zetakitv1";
+
+message Method {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    // buf:lint:ignore ENUM_VALUE_PREFIX
+    COMMAND = 1;
+    // buf:lint:ignore ENUM_VALUE_PREFIX
+    QUERY = 2;
+  }
+
+  Operation operation = 1;
+  Permission permission = 2;
+}
+
+// Specify one access mode or a list of audience-specific rules.
+message Permission {
+  optional string has = 1;
+  repeated string any = 2;
+  repeated string all = 3;
+  optional bool authenticated = 4;
+  optional bool public = 5;
+  repeated Rule rules = 6;
+  // Shorthand for a single rule. Cannot be combined with rules or public.
+  optional string audience = 7;
+  // Inherit service grants by default. Set false to use only this method's policy.
+  optional bool inherit = 8;
+}
+
+// Each verified audience must match exactly one rule.
+message Rule {
+  string audience = 1;
+  optional string has = 2;
+  repeated string any = 3;
+  repeated string all = 4;
+  optional bool authenticated = 5;
+}
+
+extend google.protobuf.ServiceOptions {
+  // Additional access for methods that inherit service grants.
+  // Require an audience and has, any or all. One rule per audience.
+  repeated Rule allow = 51004;
+}
+
+extend google.protobuf.MethodOptions {
+  Method method = 51003;
+}

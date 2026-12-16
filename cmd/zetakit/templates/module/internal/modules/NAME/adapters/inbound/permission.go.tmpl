@@ -1,0 +1,17 @@
+// Package inbound binds procedure names to use case policies.
+package inbound
+
+import (
+	"github.com/ZetaMat-AI/zetakit/identity"
+
+	pb "{{.Module}}/gen/go/{{.Name}}/v1/{{.Name}}v1connect"
+	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+)
+
+// Permissions returns a fresh map for this service.
+func Permissions() map[string]identity.Policy {
+	return map[string]identity.Policy{
+		pb.{{.Title}}ServiceGetProcedure: permission.GetPolicy,
+		pb.{{.Title}}ServicePutProcedure: permission.PutPolicy,
+	}
+}

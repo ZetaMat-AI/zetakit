@@ -1,0 +1,66 @@
+# 用例与外部依赖
+
+## 定位变化
+
+先写清调用者、前置条件、成功结果和失败时禁止发生的副作用。找一个最接近的已有用例，沿着入口、用例、外部依赖读到真实数据源，再选改动范围。
+
+| 需求信号 | 代码归属 | 判断依据 |
+| --- | --- | --- |
+| 换一种协议也应成立的业务规则 | `domain` | 只靠业务输入就能判断，不需要查库或解析协议 |
+| 读数据或聚合结果 | `application/query` | 允许返回专用投影，不隐式改变业务状态 |
+| 创建、修改状态或触发业务副作用 | `application/command` | 用例决定执行顺序、授权和事务范围 |
+| 新增入口，业务行为不变 | `adapters/inbound` | 转换输入和结果，调用原有入站端口 |
+| 更换外部系统，能力不变 | `adapters/outbound` 和装配层 | 保持出站接口和用例不变 |
+
+模块内路径相对于 `internal/modules/<模块>/`。如果一个请求既写入又返回结果，按写用例处理。纯计算且无外部依赖的用例可以直接调用领域函数，省去 `ports/outbound` 和 `adapters/outbound`。无数据库的用例也可只依赖外部服务端口。只读聚合可只实现查询，事件处理也无需额外暴露 RPC。
+
+## 接入用例
+
+### 带注解的 Connect RPC
+
+先按 [Proto 契约与权限](proto.md) 选择方法规则和继承范围。
+在 [Proto 契约](../api/proto) 里声明方法和消息，每个 RPC 只写一组 `(zetakit.v1.method)`，包含 `operation` 和一条访问规则。见[完整生成步骤](../README.md#从-proto-增加一个-rpc)。执行 `make generate` 后，直接在 `application/command` 或 `application/query` 的方法文件里补业务逻辑。保留 `identity.Require`，补资源级权限与拒绝无副作用的测试。新增依赖在 `service.go` 和模块装配层声明。不要手改生成的 DTO、端口、Handler、权限定义、映射或 Fx 注册。
+
+### 手写入口和未启用注解的用例
+
+1. **按入口确定契约**。只改实际受影响的入口。
+   - RPC 修改 `api/proto` 后执行 `make generate`。保留字段编号及兼容语义，删除字段时保留编号和名称。
+   - HTTP 路由核对请求参数、响应和状态码。消息消费核对事件版本、去重键和确认时机。定时任务核对触发条件、执行窗口和任务重叠策略。
+   - 纯内部用例只调整调用方和应用接口。
+2. **固定行为**。在用例旁写测试。对缺失、空值、重复、部分成功分别确定含义。只有业务明确等价时才规范化输入。判空、改写标识符和去重属于不同决策。
+3. **组合入站接口**。读操作在 `ports/inbound/query.go` 声明小接口并嵌入 `Queries`，写操作在 `ports/inbound/command.go` 声明并嵌入 `Commands`。入参和结果使用业务类型。
+4. **复用服务**。模块只有一个 `query.Service` 和一个 `command.Service`。在对应包新增方法文件，沿用 `*Service` 接收者。构造函数和组合接口断言放在各自的 `service.go`。需要新数据源时，把 `ports/outbound` 里用到的小接口加到该服务的构造函数。
+5. **接通入口**。Handler 通过 `inbound.Queries` 和 `inbound.Commands` 调用用例。Fx 每个服务只注册一次。比如新增查询 `List`，把 `Lister` 嵌入 `Queries`，在 `application/query/list.go` 实现 `(*Service).List`，再补入口和授权。无需单独的 `NewList` 或 Fx 注册。
+
+### 权限如何接入
+
+注解模式在 `permission` 中选用 `has`、`any`、`all`、`authenticated`、`public` 或 `rules`。单端用 `permission.audience`，多端用 `permission.rules`，由认证器用 `WithAudience` 绑定可信端别。`(zetakit.v1.allow)` 必须同时限定端别和权限。每个方法默认继承该授权，敏感操作可设置 `permission.inherit: false`，测试仅持有服务级权限的主体会被拒绝。只有明确使用 `public: true` 才能公开访问。不要用公开方法实现内部调用免鉴权。下面的声明与绑定步骤适用于手写模式。两种模式都需要接入可信身份并核验资源访问范围。
+
+1. 在 `application/permission/permission.go` 用 `identity.Code` 声明业务权限码，按操作定义策略。单个权限用 `identity.Has`，任一满足用 `identity.Any`，同时满足用 `identity.All`。该包只依赖 `github.com/ZetaMat-AI/zetakit/identity`。
+2. 在 `adapters/inbound/permission.go` 将生成的方法常量绑定到策略。启用 `auth.enabled` 后，入口先验证凭证，再用可信主体及其授权构建 `identity.New(subject, codes...)`，通过 `identity.WithPrincipal` 将身份放入本次请求的上下文。禁止直接采信请求自报的权限码。跨进程调用需要在目标服务重新验证凭证。
+3. 在 `permission.For` 声明用例的有效策略，关闭认证的开发环境使用显式公开策略。在受保护的用例开头执行 `identity.Require(ctx, policy)`，失败直接返回。缺少身份时返回 `identity.ErrUnauthenticated`，身份已验证但不满足策略时返回 `identity.ErrForbidden`。涉及资源归属时还要核验访问范围。
+4. 先运行模块策略测试，再用记录调用次数的替身验证方法授权失败时没有业务读写。策略测试通过只说明规则正确，入口是否启用需要实际请求验证。
+
+### 失败路径
+
+- 校验失败先返回，调用方的 `ctx` 贯穿所有阻塞操作。保留错误链和取消语义，内部错误不得进入公开响应。
+- 业务拒绝用 `github.com/ZetaMat-AI/zetakit/apperr` 中符合契约的类别和可公开文案。资源不存在、集合为空和外部系统不可用不能混为一种结果。
+- 在协议边界转换一次。[Connect 装配](../internal/bootstrap/module.go) 使用 `connecterr.Interceptor()`。消息入口单独约定哪些失败允许重投，只有具备幂等保证的操作才自动重试。
+
+### 需要聚合和领域事件时
+
+按[领域指南](domain.md)确定一致性边界。生成器负责协议和接线，业务方法、事件载荷、仓储事务和历史回放由模块实现。写侧从权威数据源加载聚合，读侧按需查询投影，入口不直接调用仓储。
+
+## 外部依赖
+
+调用方在 `ports/outbound` 声明需要的最小能力。实现放在 `adapters/outbound/<实现>`，完成协议、驱动和业务类型的转换。领域、用例和端口不导入数据库驱动、生成契约或 Fx。
+
+| 情况 | 实现要点 | 必须证明 |
+| --- | --- | --- |
+| 替换已有存储 | 先固定接口的未命中、覆盖、排序和一致性语义，再切换构造器绑定 | 新旧实现跑相同契约测试。数据迁移和回滚另行验证 |
+| 多次写入要求原子性 | 用例界定事务，适配器复用同一事务连接 | 中途失败不留下部分数据 |
+| 并发竞争或重复投递 | 按业务选择唯一约束、条件更新、版本号或幂等键 | 并发执行后状态和副作用次数符合契约 |
+| 读写模型分离 | 明确投影更新时机、延迟和重放策略 | 验证最终可见性，不能默认写后立即可读 |
+| 外部调用 | 定义超时、取消、故障与部分结果的处理 | 后端故障不伪装成业务未命中，取消后停止多余调用 |
+
+只应用与需求相关的行。替换依赖时在 `internal/bootstrap/<模块>` 更新绑定和[资源生命周期](runtime.md#资源生命周期)。端口语义未变时，原有协议和用例应继续通过测试。

@@ -43,6 +43,17 @@ func Authenticated() Policy {
 	return Policy{allows: func(p Principal) bool { return p.Subject != "" }}
 }
 
+// Audience matches a signed-in subject in exactly one verified application context.
+// Missing or blank audiences never match, even if the caller has other grants.
+func Audience(name string) Policy {
+	if name == "" || strings.TrimSpace(name) != name {
+		return Policy{}
+	}
+	return Policy{allows: func(p Principal) bool {
+		return p.Subject != "" && p.Audience == name
+	}}
+}
+
 // Has requires an exact permission grant.
 func Has(code Code) Policy {
 	if strings.TrimSpace(string(code)) == "" {

@@ -1,0 +1,73 @@
+package main
+
+import (
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
+)
+
+// command is the subset of go list output needed for the active build.
+type command struct {
+	Name, Dir, ImportPath string
+	GoFiles               []string
+	Module                struct{ Path string }
+}
+
+// Never run an unknown command on the assumption that it supports -check-fx.
+func (pkg command) entrypoint() (string, error) {
+	for _, name := range pkg.GoFiles {
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return "", err
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != "main" {
+				continue
+			}
+			if kind := bootstrapCall(file, fn, pkg.Module.Path+"/internal/bootstrap"); kind != "" {
+				return kind, nil
+			}
+			return "", errors.New("main 必须直接调用 bootstrap.Run 或 bootstrap.RunWorker，未执行该入口")
+		}
+	}
+	return "", errors.New("缺少 main 函数")
+}
+
+func bootstrapCall(file *ast.File, fn *ast.FuncDecl, path string) string {
+	if fn.Body == nil || len(fn.Body.List) != 1 {
+		return ""
+	}
+	stmt, ok := fn.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return ""
+	}
+	call, ok := stmt.X.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Run" && sel.Sel.Name != "RunWorker") {
+		return ""
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	for _, imp := range file.Imports {
+		if dep, err := strconv.Unquote(imp.Path.Value); err != nil || dep != path {
+			continue
+		}
+		alias := "bootstrap"
+		if imp.Name != nil {
+			alias = imp.Name.Name
+		}
+		if id.Name == alias {
+			return sel.Sel.Name
+		}
+	}
+	return ""
+}

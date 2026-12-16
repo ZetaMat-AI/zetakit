@@ -1,0 +1,27 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestReadiness(t *testing.T) {
+	var r readiness
+	if r.ready(t.Context()) {
+		t.Fatal("ready before startup")
+	}
+	r.started.Store(true)
+	if !r.ready(t.Context()) {
+		t.Fatal("not ready after startup")
+	}
+	r.checks = []ReadyCheck{func(context.Context) error { return errors.New("offline") }}
+	if r.ready(t.Context()) {
+		t.Fatal("ignored failed dependency")
+	}
+	r.checks = nil
+	r.started.Store(false)
+	if r.ready(t.Context()) {
+		t.Fatal("ready during shutdown")
+	}
+}

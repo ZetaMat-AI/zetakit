@@ -1,0 +1,14 @@
+package domain
+
+import "strings"
+
+// Record is identified by a non-empty ID.
+type Record struct {
+	ID   string
+	Name string
+}
+
+// Valid reports whether both fields contain text.
+func (r Record) Valid() bool {
+	return strings.TrimSpace(r.ID) != "" && strings.TrimSpace(r.Name) != ""
+}

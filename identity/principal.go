@@ -19,12 +19,20 @@ var (
 // Principal is an immutable snapshot of a verified subject's grants.
 type Principal struct {
 	Subject string
-	grants  set.Set[Code]
+	// Audience is the application context verified by the authenticator.
+	Audience string
+	grants   set.Set[Code]
 }
 
 // New copies the verified codes. Grants are exact and case-sensitive.
 func New(subject string, codes ...Code) Principal {
 	return Principal{Subject: subject, grants: set.New(codes...)}
+}
+
+// WithAudience returns a copy bound to one verified application context.
+func (p Principal) WithAudience(name string) Principal {
+	p.Audience = name
+	return p
 }
 
 type principalKey struct{}

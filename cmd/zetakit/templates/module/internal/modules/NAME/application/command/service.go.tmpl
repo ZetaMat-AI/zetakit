@@ -1,0 +1,20 @@
+package command
+
+import (
+	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
+)
+
+// Service implements the write use cases.
+type Service struct {
+	writer   outbound.Writer
+	policies permission.Policies
+}
+
+var _ inbound.Commands = (*Service)(nil)
+
+// New binds the write side of the service.
+func New(writer outbound.Writer, policies permission.Policies) *Service {
+	return &Service{writer: writer, policies: policies}
+}

@@ -1,0 +1,32 @@
+{{- $out := "domain.Record" -}}
+{{- if .Annotated }}{{ $out = "inbound.GetOutput" }}{{end -}}
+package query
+
+import (
+	"context"
+	"strings"
+
+	"github.com/ZetaMat-AI/zetakit/apperr"
+	"github.com/ZetaMat-AI/zetakit/identity"
+
+	"{{.Module}}/internal/modules/{{.Name}}/{{if .Annotated}}ports/inbound{{else}}domain{{end}}"
+)
+
+// Get retrieves a record or reports a missing ID.
+func (s *Service) Get(ctx context.Context, {{if .Annotated}}in inbound.GetInput{{else}}id string{{end}}) ({{$out}}, error) {
+	if err := identity.Require(ctx, s.policies.Get); err != nil {
+		return {{$out}}{}, err
+	}
+	{{if .Annotated}}id := in.ID
+    {{end}}if strings.TrimSpace(id) == "" {
+		return {{$out}}{}, apperr.New(apperr.InvalidArgument, "id is required")
+	}
+	record, found, err := s.reader.Find(ctx, id)
+	if err != nil {
+		return {{$out}}{}, err
+	}
+	if !found {
+		return {{$out}}{}, apperr.New(apperr.NotFound, "record not found")
+	}
+	return {{if .Annotated}}inbound.GetOutput{ID: record.ID, Name: record.Name}{{else}}record{{end}}, nil
+}

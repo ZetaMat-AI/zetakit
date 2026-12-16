@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package {{.Name}}.v1;
+{{if .Annotated}}
+import "zetakit/v1/options.proto";
+{{end}}
+option go_package = "{{.Module}}/gen/go/{{.Name}}/v1;{{.Name}}v1";
+
+service {{.Title}}Service {
+{{if .Annotated}}  rpc Put(PutRequest) returns (PutResponse) {
+    option (zetakit.v1.method) = {
+      operation: COMMAND
+      permission: {has: "{{.Name}}:record:write"}
+    };
+  }
+  rpc Get(GetRequest) returns (GetResponse) {
+    option (zetakit.v1.method) = {
+      operation: QUERY
+      permission: {has: "{{.Name}}:record:read"}
+    };
+  }
+{{else}}  rpc Put(PutRequest) returns (PutResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+{{end}}}
+
+message PutRequest {
+  string id = 1;
+  string name = 2;
+}
+
+message PutResponse {}
+
+message GetRequest {
+  string id = 1;
+}
+
+message GetResponse {
+  string id = 1;
+  string name = 2;
+}

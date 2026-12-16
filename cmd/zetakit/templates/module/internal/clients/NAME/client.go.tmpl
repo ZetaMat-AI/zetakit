@@ -1,0 +1,18 @@
+// Package {{.Name}} provides the generated client without a server dependency.
+package {{.Name}}
+
+import (
+	"go.uber.org/fx"
+
+	pb "{{.Module}}/gen/go/{{.Name}}/v1/{{.Name}}v1connect"
+	"{{.Module}}/internal/clients"
+	"{{.Module}}/internal/platform/config"
+)
+
+// Name is the profile key for this module.
+const Name = "{{.Name}}"
+
+// Client provides the same generated interface for local and remote callers.
+func Client(target config.Target) fx.Option {
+	return clients.Provide(Name, target, pb.New{{.Title}}ServiceClient)
+}

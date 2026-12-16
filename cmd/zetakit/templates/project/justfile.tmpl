@@ -1,0 +1,49 @@
+set positional-arguments
+
+help:
+    @make help
+
+server config="":
+    @make server CONFIG="$1"
+
+gateway config="":
+    @make gateway CONFIG="$1"
+
+run service="server" config="":
+    @make run SERVICE="$1" CONFIG="$2"
+
+fx service="server" config="":
+    @make fx SERVICE="$1" CONFIG="$2"
+
+add-module name:
+    @make add-module NAME="$1"
+
+add-client name to:
+    @make add-client NAME="$1" TO="$2"
+
+architecture:
+    @make architecture
+
+fx-all:
+    @make fx-all
+
+doctor:
+    @make doctor
+
+generate:
+    @make generate
+
+fmt:
+    @make fmt
+
+lint:
+    @make lint
+
+test:
+    @make test
+
+build:
+    @make build
+
+check:
+    @make check

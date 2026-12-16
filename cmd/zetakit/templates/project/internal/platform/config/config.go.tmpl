@@ -1,0 +1,98 @@
+// Package config loads the process configuration.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"time"
+
+	"github.com/ZetaMat-AI/zetakit/connectclient"
+)
+
+// Mode selects the client transport and the handler implementation.
+type Mode string
+
+const (
+	// Local runs the handler and client in the same process.
+	Local Mode = "local"
+	// Remote forwards requests to a configured endpoint.
+	Remote Mode = "remote"
+)
+
+// Target configures one generated client. Streams default to no total deadline.
+type Target struct {
+	Mode          Mode          `yaml:"mode"`
+	Endpoint      string        `yaml:"endpoint"`
+	Timeout       time.Duration `yaml:"timeout"`
+	StreamTimeout time.Duration `yaml:"stream_timeout"`
+}
+
+func (t *Target) validate(listener netip.AddrPort) error {
+	switch t.Mode {
+	case Local:
+		if t.Endpoint != "" || t.Timeout != 0 || t.StreamTimeout != 0 {
+			return errors.New("only remote modules accept endpoint and timeouts")
+		}
+		return nil
+	case Remote:
+	default:
+		return errors.New("mode must be local or remote")
+	}
+	if t.Timeout < 0 || t.StreamTimeout < 0 {
+		return errors.New("timeouts must be nonnegative")
+	}
+	if t.Timeout == 0 {
+		t.Timeout = connectclient.DefaultUnaryTimeout
+	}
+	u, port, err := connectclient.ParseEndpoint(t.Endpoint)
+	if err != nil {
+		return err
+	}
+	if port == listener.Port() && u.Hostname() == listener.Addr().String() {
+		return errors.New("endpoint points back to this listener")
+	}
+	return nil
+}
+
+// Config contains the listener settings for the local service.
+type Config struct {
+	Auth struct {
+		Enabled bool `yaml:"enabled"`
+	} `yaml:"auth"`
+	Clients map[string]Target `yaml:"clients"`
+	Modules map[string]Target `yaml:"modules"`
+	Server  struct {
+		Address string `yaml:"address"`
+	} `yaml:"server"`
+}
+
+var _ validator = (*Config)(nil)
+
+// Validate checks the local listener and applies remote timeout defaults.
+func (cfg *Config) Validate() error {
+	addr, err := netip.ParseAddrPort(cfg.Server.Address)
+	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 {
+		return errors.New("server.address must be a loopback IP with a nonzero port")
+	}
+	for name, target := range cfg.Clients {
+		if _, ok := cfg.Modules[name]; ok {
+			return fmt.Errorf("duplicate client and module %q", name)
+		}
+		if target.Mode != "" && target.Mode != Remote {
+			return fmt.Errorf("clients.%s must be remote", name)
+		}
+		target.Mode = Remote
+		if err := target.validate(addr); err != nil {
+			return fmt.Errorf("clients.%s: %w", name, err)
+		}
+		cfg.Clients[name] = target
+	}
+	for name, target := range cfg.Modules {
+		if err := target.validate(addr); err != nil {
+			return fmt.Errorf("modules.%s: %w", name, err)
+		}
+		cfg.Modules[name] = target
+	}
+	return nil
+}

@@ -1,0 +1,81 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Check declarations even when Fx has not constructed an unused client yet.
+func checkManifest(calls callGraph) error {
+	data, err := os.ReadFile("zetakit.yaml")
+	if err != nil {
+		return err
+	}
+	var m struct {
+		Modules  map[string]int
+		Clients  map[string][]string
+		Baseline map[string]string
+	}
+	if err := yaml.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	for caller, deps := range calls {
+		for dep := range deps {
+			if !slices.Contains(m.Clients[caller], dep) {
+				return fmt.Errorf("undeclared client %s -> %s", caller, dep)
+			}
+		}
+	}
+	for caller, deps := range m.Clients {
+		if _, ok := m.Modules[caller]; !ok {
+			return fmt.Errorf("unknown caller %s", caller)
+		}
+		seen := map[string]bool{}
+		for _, dep := range deps {
+			if seen[dep] {
+				return fmt.Errorf("duplicate client %s -> %s", caller, dep)
+			}
+			seen[dep] = true
+			if _, ok := m.Modules[dep]; !ok {
+				return fmt.Errorf("unknown client %s", dep)
+			}
+			calls.add(caller, dep)
+		}
+	}
+	for name := range m.Modules {
+		if filepath.Base(name) != name || strings.HasPrefix(name, ".") {
+			return fmt.Errorf("invalid module %q", name)
+		}
+		path := "internal/bootstrap/" + name + "/clients.gen.go"
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(body)) != m.Baseline[path] {
+			return fmt.Errorf("%s: unexpected edits", path)
+		}
+		body, err = os.ReadFile("configs/" + name + ".yaml")
+		if err != nil {
+			return err
+		}
+		var cfg struct{ Clients map[string]any }
+		if err := yaml.Unmarshal(body, &cfg); err != nil {
+			return err
+		}
+		if len(cfg.Clients) != len(m.Clients[name]) {
+			return fmt.Errorf("clients for %s differ from zetakit.yaml", name)
+		}
+		for _, dep := range m.Clients[name] {
+			if _, ok := cfg.Clients[dep]; !ok {
+				return fmt.Errorf("%s: missing client %s", name, dep)
+			}
+		}
+	}
+	return nil
+}

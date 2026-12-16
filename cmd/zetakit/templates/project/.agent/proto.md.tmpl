@@ -1,0 +1,107 @@
+# Proto 契约与权限
+
+改 RPC 前先写出谁能调用、能操作哪些记录、失败时哪些业务操作不能发生。确认当前服务采用哪种模式，再改权限。
+
+| 现有服务 | 修改位置 |
+| --- | --- |
+| 使用 `(zetakit.v1.method)` | 在 `api/proto/<模块>/v1/<模块>.proto` 修改契约和策略，执行 `make generate` |
+| 全部方法都没有注解 | 保留[手写策略与映射](development.md#权限如何接入)。要切换生成模式时，先迁移定制逻辑，一次为整个服务补全注解 |
+| 普通 Echo 路由 | 注册路由时显式绑定 `guard.HTTP(policy)`，RPC 注解不会覆盖普通 HTTP |
+
+## 增加一个方法
+
+新模块使用 `<模块>.v1` 包和对应的 `<模块名大驼峰>Service`。文件导入 `"zetakit/v1/options.proto"`，公共注解声明位于 `api/proto/zetakit/v1/options.proto`。在同一服务中，每个 RPC 都要有一组 `(zetakit.v1.method)`，包含 `operation` 和 `permission`。只读用 `QUERY`，修改状态或触发外部副作用用 `COMMAND`。
+
+例如给新建的 `invoice` 模块增加详情查询和审批。下面的权限码仅作示例，实际使用前核对 IAM 授权。把第一段放入已有的 `InvoiceService`，第二段放到服务外。
+
+```proto
+option (zetakit.v1.allow) = {audience: "staff" has: "invoice:manager"};
+
+rpc GetDetail(GetDetailRequest) returns (GetDetailResponse) {
+  option (zetakit.v1.method) = {
+    operation: QUERY
+    permission: {
+      rules: [
+        {audience: "consumer" authenticated: true},
+        {audience: "staff" any: ["invoice:read", "invoice:review"]}
+      ]
+    }
+  };
+}
+
+rpc Approve(ApproveRequest) returns (ApproveResponse) {
+  option (zetakit.v1.method) = {
+    operation: COMMAND
+    permission: {
+      inherit: false
+      audience: "staff"
+      all: ["invoice:review", "invoice:approve"]
+    }
+  };
+}
+```
+
+```proto
+message GetDetailRequest {
+  string id = 1;
+}
+
+message GetDetailResponse {
+  string id = 1;
+  string status = 2;
+}
+
+message ApproveRequest {
+  string id = 1;
+}
+
+message ApproveResponse {}
+```
+
+C 端登录后可进入详情用例，用例仍须按可信用户 ID 限制可见的发票。B 端有任一查询权限或服务授权即可进入详情用例。审批只允许同时持有两项权限的 B 端用户。仅有 `invoice:manager` 不能审批。
+
+## 选择权限
+
+每个 `permission` 选一种模式。权限码和端别名称区分大小写，禁止空白和控制字符。用项目已登记的精确值，不推断通配符、角色或权限之间的包含关系。
+
+| 写法 | 语义 |
+| --- | --- |
+| `has: "invoice:read"` | 持有指定权限 |
+| `any: ["invoice:read", "invoice:review"]` | 持有任意一项 |
+| `all: ["invoice:review", "invoice:approve"]` | 同时持有全部权限 |
+| `authenticated: true` | 需要已验证身份 |
+| `public: true` | 允许匿名调用，适用于该方法的全部协议 |
+| `rules: [...]` | 按可信端别分别声明规则，见上方示例 |
+
+- **单端**用 `permission: {audience: "staff" has: "invoice:read"}`。省略端别时，该方法分支对所有端别使用相同条件。单端简写不能与 `rules` 或 `public` 合用。
+- **多端**每条规则都要有唯一的 `audience`，再选 `has`、`any`、`all` 或 `authenticated: true`。不能嵌套 `rules`。列表非空，同一列表内的权限码不能重复。不要用 `false` 表达拒绝。
+- **服务授权**在 service 内用 `(zetakit.v1.allow)` 声明，每个端别至多一条，必须同时指定端别和 `has`、`any` 或 `all`。权限码名称由业务定义。默认满足服务授权或方法条件之一即可，服务授权也可能放行方法规则未列出的端别。
+- **敏感操作**将 `inherit: false` 放在方法的 `permission` 中，关闭该方法的全部服务授权。增加服务授权时逐项复核已有方法，包括示例中的初始 `Put` 和 `Get`。新增方法时检查已有服务授权。未明确授权的删除、审批、历史查询等操作应单独确认继承范围。
+
+## 请求经过哪些检查
+
+1. 在 [Extensions](../internal/bootstrap/extensions.go) 注入 `auth.Authenticator`，在实际接收请求的进程启用 `auth.enabled`。认证器验证凭证、加载当前授权，再返回 `identity.New(subject, codes...).WithAudience(audience)`。端别来自可信认证结果，不能直接使用客户端传入的 `X-Audience`、角色或权限码。
+2. [Guard](../internal/platform/auth/guard.go) 按生成的 Procedure 查策略。启用认证时缺少策略的操作拒绝访问。公开方法可不带凭证，但外部请求携带无效 Bearer 凭证时仍会被拒绝。
+3. 用例保留 `identity.Require(ctx, s.policies.<方法>)`，通过后再按可信主体检查租户、所有权和数据范围。列表、详情、历史与导出都要检查。权限注解不会自动生成 SQL 过滤条件，也不会在 IAM 注册或授予权限码。
+4. 关闭 `auth.enabled` 会跳过该进程的入口检查，`permission.For(false)` 也会放开生成的用例策略。默认开发配置不能用来证明鉴权生效。跨进程先确认[网关与下游的身份边界](runtime.md#内部-grpc-的鉴权边界)。
+
+## 生成与兼容性
+
+- 注解生成支持本模块 v1 包内的顶层扁平标量请求和响应、一元 RPC。枚举、消息字段、列表、map、oneof、显式 optional 和流式方法超出当前入站生成范围。需要这些能力时先设计手写契约边界，避免在已托管的服务里混用两种模式。
+- 保持字段编号、类型和含义兼容。删除已发布字段时保留原编号和名称为 `reserved`。评估 JSON 字段名和已有客户端，按项目发布基线执行 Buf 兼容性检查。权限收紧或放宽也要单独评审，协议兼容性检查不能证明授权正确。
+- 在模块根执行 `make generate`。Buf 更新 `gen/go`，ZetaKit 同步 `ports/inbound`、`adapters/inbound/connect/handler.go`、`application/permission/permission.go`、`adapters/inbound/permission.go` 和 `internal/bootstrap/<模块>/inbound.gen.go`。检查策略及映射差异，禁止直接编辑带生成标记的文件。
+- 新方法只在缺少实现时生成用例骨架，未实现时返回 `FailedPrecondition`。空响应的用例只返回 `error`。手动补业务逻辑、资源授权和测试。改名、删除、调整字段或切换读写侧时迁移已有实现和调用方。跨模块客户端按[装配指南](runtime.md#跨模块协作)声明一次。
+- 旧项目核对 CLI、`options.proto` 和 ZetaKit 的 `identity` API 是否匹配。先看 `zetakit upgrade --dry-run` 的迁移计划。生成遇到手改文件冲突时保留现有逻辑，逐项审核迁移，避免删除受管文件或重写基线绕过检查。
+
+## 验证权限
+
+执行 `make check` 和 `make doctor`。在模块指南记录实际授权矩阵，并至少覆盖下列受影响的分支。
+
+| 检查点 | 应验证的结果 |
+| --- | --- |
+| 受保护方法缺少凭证或凭证无效 | Connect JSON 返回 401，gRPC 返回 `UNAUTHENTICATED` |
+| 已登录但端别或权限不满足，且无其他放行分支 | Connect JSON 返回 403，gRPC 返回 `PERMISSION_DENIED` |
+| 多权限和继承 | 验证 `any` 每个单项、`all` 缺少任一项、仅有服务授权、关闭继承、其他服务的同类权限 |
+| 资源范围 | 有方法权限仍不能越权读取或修改其他租户的数据 |
+| 入口一致性 | Connect、gRPC 和 gRPC-Web 结果一致。入口拒绝时下游调用数为零，用例方法授权失败时无业务读写 |
+| 公开访问和开关 | 分开测试匿名、无效凭证、开启和关闭认证。启用时缺少认证器应导致装配失败 |

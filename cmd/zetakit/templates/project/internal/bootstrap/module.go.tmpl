@@ -1,0 +1,96 @@
+// Package bootstrap assembles the application and owns its lifecycle.
+package bootstrap
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/connecterr"
+	"github.com/ZetaMat-AI/zetakit/logging"
+	"github.com/labstack/echo/v5"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/clients"
+	"{{.Module}}/internal/platform/auth"
+	"{{.Module}}/internal/platform/config"
+)
+
+// Assemble builds the modules selected by the current command.
+type Assemble func(config.Config) (fx.Option, error)
+
+// Only exposes one local service without gateway forwarding.
+func Only(service fx.Option, clientsNeeded clients.Bindings, rules auth.Rules) Assemble {
+	return func(cfg config.Config) (fx.Option, error) {
+		if len(cfg.Modules) != 0 {
+			return nil, fmt.Errorf("standalone service does not accept module routes")
+		}
+		options, err := clientsNeeded.Resolve(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return fx.Options(service, options, fx.Supply(rules)), nil
+	}
+}
+
+type serverOptions struct {
+	fx.In
+	Guard   *auth.Guard
+	Rules   auth.Rules
+	Logger  *slog.Logger
+	Observe []connect.ServerInterceptor `group:"server_interceptors"`
+	Routes  []connect.ServerInterceptor `group:"route_interceptors"`
+}
+
+func newConnectServer(p serverOptions) *connect.Server {
+	chain := append([]connect.ServerInterceptor{diagnostics(p.Logger), connecterr.Interceptor()}, p.Observe...)
+	chain = append(chain, p.Guard.Interceptor(p.Rules))
+	chain = append(chain, p.Routes...)
+	return connect.NewServer(chain...)
+}
+
+// Run validates or starts the same dependency graph.
+func Run(name string, assemble Assemble) {
+	path := flag.String("config", filepath.Join("configs", name+".yaml"), "path to the YAML file")
+	check := flag.Bool("check-fx", false, "validate the Fx graph without starting the application")
+	flag.Parse()
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	cfg, err := config.Load[config.Config](*path)
+	if err != nil {
+		log.Fatalf("%s: %v", *path, err)
+	}
+	module, err := assemble(cfg)
+	if err != nil {
+		log.Fatalf("%s: %v", *path, err)
+	}
+	guard := fx.Provide(auth.Disabled)
+	if cfg.Auth.Enabled {
+		guard = fx.Provide(auth.New)
+	}
+	opts := fx.Options(
+		guard, Extensions(cfg),
+		fx.Supply(logging.New(os.Stdout, logging.WithServiceName(name))),
+		fx.Supply(cfg),
+		fx.Provide(
+			newConnectServer,
+			func() *echo.Echo { return echo.New() },
+		),
+		module,
+		fx.Invoke(registerServer),
+	)
+	if *check {
+		if err := fx.ValidateApp(opts, fx.NopLogger); err != nil {
+			log.Fatalf("Fx 依赖检查失败 (%s): %v", *path, err)
+		}
+		fmt.Printf("Fx 依赖检查通过 (%s)\n", *path)
+		return
+	}
+	fx.New(opts).Run()
+}

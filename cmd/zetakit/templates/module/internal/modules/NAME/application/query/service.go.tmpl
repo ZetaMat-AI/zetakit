@@ -1,0 +1,20 @@
+package query
+
+import (
+	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
+)
+
+// Service implements the read use cases.
+type Service struct {
+	reader   outbound.Reader
+	policies permission.Policies
+}
+
+var _ inbound.Queries = (*Service)(nil)
+
+// New binds the read side of the service.
+func New(reader outbound.Reader, policies permission.Policies) *Service {
+	return &Service{reader: reader, policies: policies}
+}

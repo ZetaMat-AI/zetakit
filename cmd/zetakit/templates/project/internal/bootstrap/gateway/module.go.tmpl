@@ -1,0 +1,67 @@
+// Package gateway registers typed routes without importing service implementations.
+package gateway
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"connectrpc.com/connect/v2"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/gateway/router"
+	"{{.Module}}/internal/platform/auth"
+	"{{.Module}}/internal/platform/config"
+)
+
+// Name selects the remote-only profile.
+const Name = "gateway"
+
+type route struct {
+	rules   auth.Rules
+	client  func(config.Target) fx.Option
+	forward fx.Option
+}
+
+// Assemble rejects local services in a pure gateway.
+func Assemble(cfg config.Config) (fx.Option, error) {
+	if len(cfg.Clients) != 0 {
+		return nil, fmt.Errorf("gateway does not accept clients")
+	}
+	return Routes(cfg.Modules, nil)
+}
+
+// Routes binds each client exactly once. Only Server supplies local handlers.
+func Routes(targets map[string]config.Target, local map[string]fx.Option) (fx.Option, error) {
+	rules := auth.Rules{}
+	var options []fx.Option
+	for _, name := range slices.Sorted(maps.Keys(targets)) {
+		target := targets[name]
+		r, ok := routes[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown module %q", name)
+		}
+		maps.Copy(rules, r.rules)
+		switch target.Mode {
+		case config.Local:
+			handler, ok := local[name]
+			if !ok {
+				return nil, fmt.Errorf("modules.%s requires remote mode in gateway", name)
+			}
+			options = append(options, handler)
+		case config.Remote:
+			options = append(options, r.forward)
+		default:
+			return nil, fmt.Errorf("invalid mode for modules.%s", name)
+		}
+		options = append(options, r.client(target))
+	}
+	return fx.Options(fx.Supply(rules), fx.Options(options...)), nil
+}
+
+func forward[T any](service string, register func(*connect.Server, T)) fx.Option {
+	return fx.Options(
+		fx.Supply(fx.Annotate(router.Forward(service), fx.ResultTags(`group:"route_interceptors"`))),
+		fx.Invoke(register),
+	)
+}

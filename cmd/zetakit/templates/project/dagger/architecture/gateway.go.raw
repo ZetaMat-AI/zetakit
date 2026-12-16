@@ -1,0 +1,27 @@
+package main
+
+import "strings"
+
+// The gateway shares only permission declarations and RPC policy bindings.
+func (r rules) businessImplementation(_ string, dep string) bool {
+	if within(dep, "github.com/twmb/franz-go") || within(dep, "github.com/jackc/pgx") {
+		return true
+	}
+	path, local := strings.CutPrefix(dep, r.module+"/")
+	if !local {
+		return false
+	}
+	if sub, ok := strings.CutPrefix(path, modulesDir+"/"); ok {
+		// Match exact packages. Protocol handlers live in subpackages of inbound.
+		_, dir, _ := strings.Cut(sub, "/")
+		return dir != permissionLayer && dir != inboundLayer
+	}
+	if sub, ok := strings.CutPrefix(path, "internal/bootstrap/"); ok {
+		return sub != "gateway"
+	}
+	if sub, ok := strings.CutPrefix(path, "gen/go/"); ok {
+		_, layer, _ := strings.Cut(sub, "/")
+		return within(layer, "observe")
+	}
+	return false
+}
