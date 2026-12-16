@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -81,5 +82,55 @@ func TestMountEchoPreservesHTTPRoutes(t *testing.T) {
 	newRouter().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("health status = %d", w.Code)
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write bool
+}
+
+func (w *deadlineRecorder) SetReadDeadline(d time.Time) error {
+	w.read = d.IsZero()
+	return nil
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(d time.Time) error {
+	w.write = d.IsZero()
+	return nil
+}
+
+func TestDeadlinesOnlyClearedForStreamingRoutes(t *testing.T) {
+	server := connect.NewServer()
+	for name, kind := range map[string]connect.StreamType{
+		"Unary": connect.StreamTypeUnary, "Upload": connect.StreamTypeClient,
+		"Watch": connect.StreamTypeServer, "Chat": connect.StreamTypeBidi,
+	} {
+		server.Register(connect.Method{
+			Spec:    connect.Spec{Procedure: "/test.Service/" + name, StreamType: kind},
+			Handler: func(context.Context, connect.Spec, connect.ServerStream) error { return nil },
+		})
+	}
+	router := echo.New()
+	connectserver.MountEcho(router, server)
+	router.POST("/http", func(c *echo.Context) error { return c.NoContent(http.StatusNoContent) })
+	for _, tc := range []struct {
+		path        string
+		read, write bool
+	}{
+		{"/http", false, false},
+		{"/test.Service/Unknown", false, false},
+		{"/test.Service/Unary", false, false},
+		{"/test.Service/Watch", false, true},
+		{"/test.Service/Upload", true, true},
+		{"/test.Service/Chat", true, true},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.path, nil))
+			if w.read != tc.read || w.write != tc.write {
+				t.Fatalf("cleared read=%v write=%v, want %v %v", w.read, w.write, tc.read, tc.write)
+			}
+		})
 	}
 }

@@ -134,6 +134,10 @@ connectserver.MountEcho(router, server)
 
 `MountEcho` 透传 `connecthttp.Option`。省略选项时使用 Connect 的默认值。要限制每条入站消息的大小，可将上面的挂载调用改为 `connectserver.MountEcho(router, server, connecthttp.WithReadMaxBytes(maxRequestBytes))`，其中 `maxRequestBytes` 的单位是字节。
 
+挂载时按注册的 RPC 类型处理 HTTP 读写期限。服务端流保留读取单条请求的期限，解除响应写入期限。客户端流和双向流解除两者。普通 HTTP、一元 RPC、未知方法和读取请求头的期限保持不变。处理长流时检查 `ctx.Done()`，在调用方取消或截止时释放资源。
+
+该行为依赖 `http.ResponseController`。自定义响应包装器应提供 `Unwrap() http.ResponseWriter`，否则底层读写期限可能仍然生效。直接使用 `connecthttp.Mount` 时需自行配置服务端期限。
+
 ## 启停 HTTP 服务
 
 [httpserver.New](httpserver/server.go) 接受任意 `http.Handler`，可直接传入前面的 Echo 路由器。构造时不监听端口。默认监听地址为 `127.0.0.1:8080`，默认启用 HTTP/1.1，读请求头超时 5 秒、读写各 15 秒、空闲超时 1 分钟。可以通过 [Option](httpserver/options.go) 分别调整。
@@ -173,7 +177,24 @@ logger.InfoContext(ctx, "lookup.completed", "region", "east")
 ## 选择客户端
 
 - 进程内调用使用 `connectclient.NewInProcess(server)`。先在 `*connect.Server` 注册服务，调用超时由传入的 `ctx` 控制。
-- 远程调用使用 `connectclient.NewRemote(endpoint, opts...)`。端点只包含协议、主机和可选端口，明文 HTTP 仅允许回环 IP。请求默认超时 3 秒，更多配置见[客户端选项](connectclient/options.go)。
+- 远程调用使用 `connectclient.NewRemote(endpoint, opts...)`。端点只包含协议、主机和可选端口，明文 HTTP 仅允许回环 IP。
+
+| [远程选项](connectclient/options.go) | 默认值 | 作用 |
+| --- | --- | --- |
+| `WithUnaryTimeout` | 3 秒 | 一元 RPC 的完整调用 |
+| `WithStreamTimeout` | 0 | 三种流式 RPC 的总时长。0 表示只使用调用方的截止时间 |
+| `WithDialTimeout` | 3 秒 | 建立 TCP 连接 |
+| `WithTLSHandshakeTimeout` | 5 秒 | TLS 握手 |
+| `WithIdleConnTimeout` | 90 秒 | 回收连接池中未使用的连接 |
+
+```go
+client, err := connectclient.NewRemote(endpoint,
+    connectclient.WithUnaryTimeout(3*time.Second),
+    connectclient.WithStreamTimeout(0),
+)
+```
+
+同一个生成客户端可以同时发起一元和流式调用。调用方更早的截止时间始终优先。正数流超时从建流开始计算，收到消息不会重置计时。提前退出时关闭流或取消调用上下文。兼容选项 `WithTimeout(d)` 会同时设置两类 RPC 的超时，只想限制一元请求时请用 `WithUnaryTimeout(d)`。多次设置时后传值覆盖先传值。
 
 将返回值的 `client.Connect` 传给生成的客户端构造函数。在进程启动时创建并复用，停止时调用 `client.CloseIdleConnections()` 释放空闲连接。
 

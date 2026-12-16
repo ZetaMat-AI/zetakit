@@ -44,11 +44,14 @@ func TestTransportOptions(t *testing.T) {
 	}
 	s := connect.NewServer()
 	for name, opt := range map[string]Option{
-		"request timeout": WithTimeout(time.Second),
-		"dial timeout":    WithDialTimeout(time.Second),
-		"idle timeout":    WithIdleConnTimeout(time.Minute),
-		"pool":            WithMaxIdleConns(4),
-		"TLS":             WithTLSConfig(&tls.Config{}),
+		"request timeout":   WithTimeout(time.Second),
+		"unary timeout":     WithUnaryTimeout(time.Second),
+		"stream timeout":    WithStreamTimeout(time.Minute),
+		"handshake timeout": WithTLSHandshakeTimeout(time.Second),
+		"dial timeout":      WithDialTimeout(time.Second),
+		"idle timeout":      WithIdleConnTimeout(time.Minute),
+		"pool":              WithMaxIdleConns(4),
+		"TLS":               WithTLSConfig(&tls.Config{}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewInProcess(s, opt); !errors.Is(err, ErrInvalidOption) {
@@ -61,7 +64,8 @@ func TestTransportOptions(t *testing.T) {
 			client.CloseIdleConnections()
 		})
 	}
-	for _, opt := range []Option{nil, WithTimeout(0), WithDialTimeout(-1), WithIdleConnTimeout(0),
+	for _, opt := range []Option{nil, WithTimeout(0), WithUnaryTimeout(0), WithStreamTimeout(-1),
+		WithDialTimeout(-1), WithTLSHandshakeTimeout(0), WithIdleConnTimeout(0),
 		WithMaxIdleConns(0), WithTLSConfig(nil), WithTLSConfig(&tls.Config{}), WithInterceptors(nil)} {
 		if _, err := NewRemote("http://127.0.0.1", opt); !errors.Is(err, ErrInvalidOption) {
 			t.Errorf("invalid remote option error = %v", err)

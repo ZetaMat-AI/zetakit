@@ -9,8 +9,14 @@ import (
 	"connectrpc.com/connect/v2"
 )
 
-// DefaultTimeout bounds remote requests when WithTimeout is omitted.
-const DefaultTimeout = 3 * time.Second
+const (
+	// DefaultUnaryTimeout bounds a remote unary RPC.
+	DefaultUnaryTimeout = 3 * time.Second
+	// DefaultTimeout is the original name for DefaultUnaryTimeout.
+	DefaultTimeout             = DefaultUnaryTimeout
+	defaultDialTimeout         = 3 * time.Second
+	defaultTLSHandshakeTimeout = 5 * time.Second
+)
 
 // Option configures one client at construction.
 type Option func(*options) error
@@ -21,11 +27,13 @@ type options struct {
 }
 
 type remoteOptions struct {
-	timeout         time.Duration
-	dialTimeout     time.Duration
-	idleConnTimeout time.Duration
-	maxIdleConns    int
-	tlsConfig       *tls.Config
+	unaryTimeout        time.Duration
+	streamTimeout       time.Duration
+	dialTimeout         time.Duration
+	tlsHandshakeTimeout time.Duration
+	idleConnTimeout     time.Duration
+	maxIdleConns        int
+	tlsConfig           *tls.Config
 }
 
 func (o *options) apply(opts []Option) error {
@@ -40,24 +48,59 @@ func (o *options) apply(opts []Option) error {
 	return nil
 }
 
-// WithTimeout sets the remote request timeout. Earlier context deadlines still apply.
+// WithTimeout explicitly limits both unary and streaming RPCs.
+// Use WithUnaryTimeout to leave long-lived streams under caller control.
 func WithTimeout(timeout time.Duration) Option {
 	return func(o *options) error {
-		if timeout <= 0 {
-			return fmt.Errorf("%w: timeout must be positive", ErrInvalidOption)
+		if err := WithUnaryTimeout(timeout)(o); err != nil {
+			return err
 		}
-		o.timeout = timeout
+		o.streamTimeout = timeout
 		return nil
 	}
 }
 
-// WithDialTimeout bounds connection establishment. It defaults to the request timeout.
+// WithUnaryTimeout limits remote unary RPCs. The default is three seconds.
+func WithUnaryTimeout(timeout time.Duration) Option {
+	return func(o *options) error {
+		if timeout <= 0 {
+			return fmt.Errorf("%w: unary timeout must be positive", ErrInvalidOption)
+		}
+		o.unaryTimeout = timeout
+		return nil
+	}
+}
+
+// WithStreamTimeout limits the entire lifetime of a remote streaming RPC.
+// Zero (the default) leaves the deadline to the caller's context.
+func WithStreamTimeout(timeout time.Duration) Option {
+	return func(o *options) error {
+		if timeout < 0 {
+			return fmt.Errorf("%w: stream timeout must not be negative", ErrInvalidOption)
+		}
+		o.streamTimeout = timeout
+		return nil
+	}
+}
+
+// WithDialTimeout bounds TCP connection establishment. It defaults to three seconds.
 func WithDialTimeout(timeout time.Duration) Option {
 	return func(o *options) error {
 		if timeout <= 0 {
 			return fmt.Errorf("%w: dial timeout must be positive", ErrInvalidOption)
 		}
 		o.dialTimeout = timeout
+		return nil
+	}
+}
+
+// WithTLSHandshakeTimeout bounds the TLS handshake. It defaults to five seconds.
+func WithTLSHandshakeTimeout(timeout time.Duration) Option {
+	return func(o *options) error {
+		if timeout <= 0 {
+			return fmt.Errorf("%w: TLS handshake timeout must be positive", ErrInvalidOption)
+		}
+		o.tlsHandshakeTimeout = timeout
 		return nil
 	}
 }

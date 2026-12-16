@@ -21,22 +21,23 @@ func newRemote(origin *url.URL, cfg options) *Client {
 		protocols.SetUnencryptedHTTP2(true)
 	}
 
-	timeout := cmp.Or(cfg.timeout, DefaultTimeout)
-	dialer := &net.Dialer{Timeout: cmp.Or(cfg.dialTimeout, timeout)}
+	dialer := &net.Dialer{Timeout: cmp.Or(cfg.dialTimeout, defaultDialTimeout)}
 	limit := cmp.Or(cfg.maxIdleConns, http.DefaultMaxIdleConnsPerHost)
 	pool := &http.Transport{
 		Protocols:           &protocols,
 		DialContext:         dialer.DialContext,
 		TLSClientConfig:     cfg.tlsConfig,
+		TLSHandshakeTimeout: cmp.Or(cfg.tlsHandshakeTimeout, defaultTLSHandshakeTimeout),
 		IdleConnTimeout:     cmp.Or(cfg.idleConnTimeout, defaultIdleConnTimeout),
 		MaxIdleConns:        limit,
 		MaxIdleConnsPerHost: limit,
 	}
 	client := &http.Client{
 		Transport:     pool,
-		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	wire := connecthttp.NewTransport(client, origin.String(), connecthttp.WithGRPC())
-	return &Client{Connect: connect.NewClient(wire, cfg.interceptors...), pool: pool}
+	timeout := rpcTimeout(cmp.Or(cfg.unaryTimeout, DefaultUnaryTimeout), cfg.streamTimeout)
+	chain := append([]connect.ClientInterceptor{timeout}, cfg.interceptors...)
+	return &Client{Connect: connect.NewClient(wire, chain...), pool: pool}
 }
