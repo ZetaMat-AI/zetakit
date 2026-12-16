@@ -27,6 +27,9 @@ func NewRemote(endpoint string, opts ...Option) (*Client, error) {
 	if err := cfg.apply(opts); err != nil {
 		return nil, err
 	}
+	if cfg.strategy != "" {
+		return nil, fmt.Errorf("%w: balancing requires discovery", ErrInvalidOption)
+	}
 	if cfg.tlsConfig != nil && origin.Scheme != "https" {
 		return nil, fmt.Errorf("%w: TLS configuration requires HTTPS", ErrInvalidOption)
 	}

@@ -1,0 +1,72 @@
+// Package discovery owns a single naming client per process.
+package discovery
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/ZetaMat-AI/zetakit/contrib/nacos"
+	"github.com/ZetaMat-AI/zetakit/registry"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+// Directory exposes the active provider to the lifecycle hooks.
+type Directory struct {
+	registry.Discovery
+	Registrar registry.Registrar
+	close     func()
+}
+
+// Validate checks provider-specific settings without opening a connection.
+func Validate(r config.Registry) error {
+	if r.Enabled && r.Provider == "nacos" {
+		return nacos.ValidateServers(r.Nacos.Servers)
+	}
+	return nil
+}
+
+// Start initializes a provider only for enabled profiles.
+func (d *Directory) Start(ctx context.Context, r config.Registry) error {
+	if !r.Enabled {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	switch r.Provider {
+	case "nacos":
+		cfg := r.Nacos
+		client, err := nacos.New(
+			nacos.WithServers(cfg.Servers...), nacos.WithNamespace(cfg.Namespace),
+			nacos.WithGroup(cfg.Group), nacos.WithCluster(cfg.Cluster),
+			nacos.WithCredentials(os.Getenv("NACOS_USERNAME"), os.Getenv("NACOS_PASSWORD")),
+		)
+		if err != nil {
+			return err
+		}
+		d.Discovery, d.Registrar, d.close = client, client, client.Close
+	case "dns":
+		d.Discovery = registry.DNS{Interval: r.DNSInterval}
+	case "memory":
+		m := registry.NewMemory()
+		d.Discovery, d.Registrar = m, m
+	case "static":
+		source, err := registry.NewStatic(r.Instances()...)
+		if err != nil {
+			return err
+		}
+		d.Discovery = source
+	default:
+		return errors.New("unsupported registry provider")
+	}
+	return nil
+}
+
+// Close runs after the server and all subscriptions have stopped.
+func (d *Directory) Close() {
+	if d.close != nil {
+		d.close()
+	}
+}

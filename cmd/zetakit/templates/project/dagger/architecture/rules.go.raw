@@ -134,7 +134,7 @@ func (r rules) kitDependency(pkg, dep string) bool {
 		return !standard && dep != kitModule+"/set"
 	case kitModule + "/logging":
 		return !standard && dep != kitModule+"/requestid"
-	case kitModule + "/aggregate", kitModule + "/event", kitModule + "/httpserver", kitModule + "/requestid", kitModule + "/messaging", kitModule + "/set", kitError:
+	case kitModule + "/configcenter", kitModule + "/registry", kitModule + "/balancer", kitModule + "/aggregate", kitModule + "/event", kitModule + "/httpserver", kitModule + "/requestid", kitModule + "/messaging", kitModule + "/set", kitError:
 		return !standard
 	default:
 		return false

@@ -92,6 +92,8 @@ var ErrUserNotFound = apperr.New(
 | Connect 客户端与服务端 | [connectclient](connectclient) · [connectserver](connectserver) · [connecterr](connecterr) | [一元与流式超时](docs/components.md#选择客户端) · [挂载到 Echo](docs/components.md#把-connect-服务挂载到-echo) |
 | HTTP 与应用错误 | [httpserver](httpserver) · [apperr](apperr) · [httpjson](httpjson) · [httperr](httperr) | [服务启停](docs/components.md#启停-http-服务) · [统一 JSON 响应](docs/components.md#统一-json-响应) |
 | 身份与授权 | [jwt](jwt) · [identity](identity) | [JWT 验签](docs/components.md#jwt-验签) · [组合权限](docs/components.md#组合权限) |
+| 配置中心（开发版） | [configcenter](configcenter) · [Nacos](contrib/nacos) | [运行时配置、订阅和文件轮询](docs/configuration.md) |
+| 服务注册与发现（开发版） | [registry](registry) · [balancer](balancer) · [Nacos](contrib/nacos) | [Nacos、静态地址、DNS 与内存注册中心](docs/discovery.md) |
 | 日志与请求关联 | [logging](logging) · [requestid](requestid) | [请求 ID 与结构化日志](docs/components.md#请求-id-与日志) |
 | 聚合、领域事件与消息 | [aggregate](aggregate) · [event](event) · [messaging](messaging) | [按类型订阅](docs/events.md#按具体事件类型订阅) · [历史回放](docs/events.md#保存与回放事件) · [Outbox](docs/events.md#选择消息接口) |
 | 数据结构与地址匹配 | [set](set) · [ipset](ipset) | [并发集合](set/sync_set.go) · [IP 与 CIDR 匹配](ipset/set.go) |

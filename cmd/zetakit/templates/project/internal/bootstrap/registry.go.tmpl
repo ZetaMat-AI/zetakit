@@ -1,0 +1,19 @@
+package bootstrap
+
+import (
+	"context"
+
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+	"{{.Module}}/internal/platform/discovery"
+)
+
+func newDirectory(lc fx.Lifecycle, cfg config.Config) *discovery.Directory {
+	d := new(discovery.Directory)
+	lc.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error { return d.Start(ctx, cfg.Registry) },
+		OnStop:  func(context.Context) error { d.Close(); return nil },
+	})
+	return d
+}

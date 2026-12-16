@@ -1,6 +1,18 @@
 auth:
   enabled: false
 # Gateway forwards to standalone services (mode: remote only).
+config_center:
+  enabled: false
+  provider: nacos
+  watch: true
+  nacos:
+    servers: ["127.0.0.1:8848"]
+    data_id: "gateway.yaml"
+registry:
+  enabled: false
+  provider: nacos
+  nacos:
+    servers: ["127.0.0.1:8848"]
 server:
   address: "127.0.0.1:8081"
 modules:

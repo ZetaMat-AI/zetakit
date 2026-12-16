@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"log/slog"
 
 	"connectrpc.com/connect/v2"
@@ -11,6 +13,7 @@ import (
 	"go.uber.org/fx"
 
 	"{{.Module}}/internal/platform/config"
+	"{{.Module}}/internal/platform/discovery"
 )
 
 type serverParams struct {
@@ -21,6 +24,7 @@ type serverParams struct {
 	Router    *echo.Echo
 	Server    *connect.Server
 	Logger    *slog.Logger
+	Directory *discovery.Directory
 	Checks    []ReadyCheck `group:"ready_checks"`
 }
 
@@ -29,7 +33,7 @@ func registerServer(p serverParams) error {
 	ready := &readiness{checks: p.Checks}
 	p.Router.GET("/healthz", probe(nil))
 	p.Router.GET("/readyz", probe(ready.ready))
-	srv, err := httpserver.New(p.Router,
+	opts := []httpserver.Option{
 		httpserver.WithAddr(p.Config.Server.Address),
 		httpserver.WithHTTP2(),
 		httpserver.WithErrorHandler(func(err error) {
@@ -39,20 +43,52 @@ func registerServer(p serverParams) error {
 				p.Logger.Error("shutdown failed")
 			}
 		}),
-	)
+	}
+	if p.Config.Server.CertFile != "" {
+		cert, err := tls.LoadX509KeyPair(p.Config.Server.CertFile, p.Config.Server.KeyFile)
+		if err != nil {
+			return err
+		}
+		opts = append(opts, httpserver.WithTLSConfig(&tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}))
+	}
+	srv, err := httpserver.New(p.Router, opts...)
 	if err != nil {
 		return err
 	}
+	publish := p.Config.Registry.Enabled && p.Config.Registry.Register.Name != ""
 	p.Lifecycle.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			if err := srv.Start(ctx); err != nil {
 				return err
 			}
 			ready.started.Store(true)
+			if publish {
+				if err := publishInstance(ctx, p, ready); err != nil {
+					ready.started.Store(false)
+					return errors.Join(err, srv.Shutdown(ctx))
+				}
+			}
 			p.Logger.InfoContext(ctx, "service listening", "address", srv.Addr())
 			return nil
 		},
-		OnStop: func(ctx context.Context) error { ready.started.Store(false); return srv.Shutdown(ctx) },
+		OnStop: func(ctx context.Context) error {
+			ready.started.Store(false)
+			var err error
+			if publish {
+				err = p.Directory.Registrar.Deregister(ctx, p.Config.Instance())
+			}
+			return errors.Join(err, srv.Shutdown(ctx))
+		},
 	})
 	return nil
+}
+
+func publishInstance(ctx context.Context, p serverParams, ready *readiness) error {
+	if !ready.ready(ctx) {
+		return errors.New("service is not ready for registration")
+	}
+	if p.Directory.Registrar == nil {
+		return errors.New("missing registrar")
+	}
+	return p.Directory.Registrar.Register(ctx, p.Config.Instance())
 }

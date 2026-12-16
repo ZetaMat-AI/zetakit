@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 
 	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/configcenter"
 	"github.com/ZetaMat-AI/zetakit/connecterr"
 	"github.com/ZetaMat-AI/zetakit/logging"
+	"github.com/ZetaMat-AI/zetakit/registry"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/fx"
 
 	"{{.Module}}/internal/clients"
 	"{{.Module}}/internal/platform/auth"
 	"{{.Module}}/internal/platform/config"
+	"{{.Module}}/internal/platform/discovery"
 )
 
 // Assemble builds the modules selected by the current command.
@@ -66,6 +69,12 @@ func Run(name string, assemble Assemble) {
 	if err != nil {
 		log.Fatalf("%s: %v", *path, err)
 	}
+	if err := validateCenter(cfg.Center); err != nil {
+		log.Fatalf("%s: %v", *path, err)
+	}
+	if err := discovery.Validate(cfg.Registry); err != nil {
+		log.Fatalf("%s: %v", *path, err)
+	}
 	module, err := assemble(cfg)
 	if err != nil {
 		log.Fatalf("%s: %v", *path, err)
@@ -74,11 +83,14 @@ func Run(name string, assemble Assemble) {
 	if cfg.Auth.Enabled {
 		guard = fx.Provide(auth.New)
 	}
+	settings := configcenter.New(config.Runtime{LogLevel: "info"})
+	logger := logging.New(os.Stdout, logging.WithServiceName(name), logging.WithLevel(runtimeLevel{settings: settings}))
 	opts := fx.Options(
+		fx.Supply(cfg, settings, logger),
+		fx.Invoke(registerCenter),
 		guard, Extensions(cfg),
-		fx.Supply(logging.New(os.Stdout, logging.WithServiceName(name))),
-		fx.Supply(cfg),
 		fx.Provide(
+			fx.Annotate(newDirectory, fx.As(fx.Self()), fx.As(new(registry.Discovery))),
 			newConnectServer,
 			func() *echo.Echo { return echo.New() },
 		),

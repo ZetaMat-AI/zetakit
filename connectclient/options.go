@@ -27,6 +27,7 @@ type options struct {
 }
 
 type remoteOptions struct {
+	strategy            string
 	unaryTimeout        time.Duration
 	streamTimeout       time.Duration
 	dialTimeout         time.Duration

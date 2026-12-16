@@ -158,6 +158,9 @@ func upgrade(dir string, dry bool) error {
 	maps.Copy(files, generatedRPCs)
 	var patch, notes strings.Builder
 	fmt.Fprintf(&notes, "# ZetaKit %s → %s\n\nReview with git apply --check zetakit-upgrade.patch before applying it manually. Run make check afterwards. Review configuration and contract changes separately.\n", m.Template, templateVersion)
+	if _, ok := m.Baseline["internal/platform/discovery/directory.go"]; !ok {
+		notes.WriteString("\nService discovery is opt-in. Review go.mod separately and add the matching ZetaKit core and github.com/ZetaMat-AI/zetakit/contrib/nacos modules. Local builds need replace directives for both. Run go mod tidy. Keep existing endpoint settings until registry.enabled is configured.\n")
+	}
 	if m.Schema == 1 {
 		notes.WriteString("\nClient dependencies now cover the complete service. Move custom mappings into separate handwritten files. Review and retire old *_rpc.go files listed below before building. Rename Get and Put consumers to <Service>Getter and <Service>Writer. Run make generate after applying the patch.\n")
 	}

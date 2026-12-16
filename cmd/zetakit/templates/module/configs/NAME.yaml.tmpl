@@ -1,5 +1,20 @@
 auth:
   enabled: false
+config_center:
+  enabled: false
+  provider: nacos
+  watch: true
+  nacos:
+    servers: ["127.0.0.1:8848"]
+    data_id: "{{.Name}}.yaml"
+registry:
+  enabled: false
+  provider: nacos
+  nacos:
+    servers: ["127.0.0.1:8848"]
+  register:
+    name: "{{.Name}}"
+    weight: 1
 server:
   address: "127.0.0.1:{{.Port}}"
 clients:

@@ -1,6 +1,18 @@
 auth:
   enabled: false
 # Server forwards all modules to standalone endpoints (mode: remote).
+config_center:
+  enabled: false
+  provider: nacos
+  watch: true
+  nacos:
+    servers: ["127.0.0.1:8848"]
+    data_id: "server.yaml"
+registry:
+  enabled: false
+  provider: nacos
+  nacos:
+    servers: ["127.0.0.1:8848"]
 server:
   address: "127.0.0.1:8080"
 modules:

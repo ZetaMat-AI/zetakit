@@ -1,0 +1,138 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ZetaMat-AI/zetakit/balancer"
+	"github.com/ZetaMat-AI/zetakit/connectclient"
+	"github.com/ZetaMat-AI/zetakit/registry"
+)
+
+// Registry configures a shared discovery source and optional self-registration.
+type Registry struct {
+	DNSInterval time.Duration `yaml:"dns_interval"`
+	Enabled     bool          `yaml:"enabled"`
+	Provider    string        `yaml:"provider"`
+	Register    struct {
+		Name        string  `yaml:"name"`
+		AdvertiseIP string  `yaml:"advertise_ip"`
+		Weight      float64 `yaml:"weight"`
+	} `yaml:"register"`
+	Nacos struct {
+		Servers   []string `yaml:"servers"`
+		Namespace string   `yaml:"namespace"`
+		Group     string   `yaml:"group"`
+		Cluster   string   `yaml:"cluster"`
+	} `yaml:"nacos"`
+	Static map[string][]Backend `yaml:"static"`
+}
+
+// Backend is a single configured origin for the static provider.
+type Backend struct {
+	Endpoint string  `yaml:"endpoint"`
+	Weight   float64 `yaml:"weight"`
+}
+
+// Instances converts configured origins to registry snapshots.
+func (r Registry) Instances() []registry.Instance {
+	var out []registry.Instance
+	for name, hosts := range r.Static {
+		for _, host := range hosts {
+			out = append(out, registry.Instance{Name: name, Endpoint: host.Endpoint, Weight: host.Weight})
+		}
+	}
+	return out
+}
+
+func (cfg *Config) validateRegistry(addr netip.AddrPort) error {
+	if (cfg.Server.CertFile == "") != (cfg.Server.KeyFile == "") {
+		return errors.New("server requires both cert_file and key_file")
+	}
+	if !addr.Addr().IsLoopback() && cfg.Server.CertFile == "" {
+		return errors.New("server requires TLS outside loopback")
+	}
+	r := &cfg.Registry
+	if !r.Enabled {
+		return nil
+	}
+	switch r.Provider {
+	case "nacos":
+		if len(r.Nacos.Servers) == 0 {
+			return errors.New("registry.nacos.servers is required")
+		}
+	case "dns":
+		if r.Register.Name != "" || r.DNSInterval < 0 {
+			return errors.New("DNS discovery requires a nonnegative interval and cannot register instances")
+		}
+	case "memory":
+	case "static":
+		if r.Register.Name != "" {
+			return errors.New("static discovery cannot register instances")
+		}
+		if len(r.Static) == 0 {
+			return errors.New("registry.static requires endpoints")
+		}
+		for _, item := range r.Instances() {
+			if err := item.Validate(); err != nil {
+				return err
+			}
+			u, port, err := connectclient.ParseEndpoint(item.Endpoint)
+			if err != nil {
+				return err
+			}
+			if port == addr.Port() && u.Hostname() == addr.Addr().String() {
+				return errors.New("static target may point back to listener")
+			}
+		}
+	default:
+		return errors.New("unknown registry.provider")
+	}
+	if r.Register.Name == "" {
+		return nil
+	}
+	ip := addr.Addr()
+	if r.Register.AdvertiseIP != "" {
+		var err error
+		ip, err = netip.ParseAddr(os.ExpandEnv(r.Register.AdvertiseIP))
+		if err != nil {
+			return errors.New("invalid registry.register.advertise_ip")
+		}
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() || (!addr.Addr().IsUnspecified() && ip != addr.Addr()) {
+		return errors.New("advertise_ip must be a concrete address served by this listener")
+	}
+	r.Register.AdvertiseIP = ip.String()
+	return cfg.Instance().Validate()
+}
+
+// Instance describes this listener, never the bind wildcard.
+func (cfg Config) Instance() registry.Instance {
+	addr, _ := netip.ParseAddrPort(cfg.Server.Address)
+	ip, _ := netip.ParseAddr(cfg.Registry.Register.AdvertiseIP)
+	scheme := "http"
+	if cfg.Server.CertFile != "" {
+		scheme = "https"
+	}
+	return registry.Instance{Name: cfg.Registry.Register.Name, Endpoint: scheme + "://" + netip.AddrPortFrom(ip, addr.Port()).String(), Weight: cfg.Registry.Register.Weight}
+}
+
+func (t Target) validateService(r Registry) error {
+	if !r.Enabled {
+		return errors.New("service requires registry.enabled")
+	}
+	if strings.TrimSpace(t.Service) == "" || t.Endpoint != "" {
+		return errors.New("select exactly one of endpoint and service")
+	}
+	if t.Service == r.Register.Name {
+		return errors.New("service points back to this process")
+	}
+	if r.Provider == "static" && len(r.Static[t.Service]) == 0 {
+		return fmt.Errorf("no static endpoints for %s", t.Service)
+	}
+	return balancer.Validate(t.Balancer)
+}

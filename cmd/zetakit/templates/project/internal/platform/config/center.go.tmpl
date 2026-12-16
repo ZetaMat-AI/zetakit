@@ -1,0 +1,79 @@
+package config
+
+import (
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+// Center is local bootstrap configuration. It is never loaded from its own source.
+type Center struct {
+	Enabled      bool          `yaml:"enabled"`
+	Provider     string        `yaml:"provider"`
+	Watch        bool          `yaml:"watch"`
+	PollInterval time.Duration `yaml:"poll_interval"`
+	File         string        `yaml:"file"`
+	Nacos        struct {
+		Servers   []string `yaml:"servers"`
+		Namespace string   `yaml:"namespace"`
+		Group     string   `yaml:"group"`
+		DataID    string   `yaml:"data_id"`
+	} `yaml:"nacos"`
+}
+
+// Validate checks local settings without reading a file or contacting Nacos.
+func (c *Center) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if c.PollInterval < 0 || (!c.Watch && c.PollInterval != 0) {
+		return errors.New("config_center.poll_interval must be nonnegative and requires watch")
+	}
+	switch c.Provider {
+	case "nacos":
+		if len(c.Nacos.Servers) == 0 || strings.TrimSpace(c.Nacos.DataID) == "" {
+			return errors.New("config_center.nacos requires servers and data_id")
+		}
+		if c.Watch && c.PollInterval == 0 {
+			c.PollInterval = 30 * time.Second
+		}
+	case "file":
+		if strings.TrimSpace(c.File) == "" {
+			return errors.New("config_center.file is required")
+		}
+		if c.Watch && c.PollInterval == 0 {
+			c.PollInterval = time.Second
+		}
+	default:
+		return errors.New("unknown config_center.provider")
+	}
+	return nil
+}
+
+// Runtime contains only fields that live consumers can safely reload.
+// Add typed business settings here and validate the complete document below.
+type Runtime struct {
+	LogLevel string `yaml:"log_level"`
+	level    slog.Level
+}
+
+// Validate rejects incomplete documents and unknown levels before publication.
+func (r *Runtime) Validate() error {
+	switch strings.ToLower(r.LogLevel) {
+	case "debug":
+		r.level = slog.LevelDebug
+	case "info":
+		r.level = slog.LevelInfo
+	case "warn":
+		r.level = slog.LevelWarn
+	case "error":
+		r.level = slog.LevelError
+	default:
+		return errors.New("log_level must be debug, info, warn or error")
+	}
+	return nil
+}
+
+// Level returns the validated logging threshold.
+func (r Runtime) Level() slog.Level { return r.level }

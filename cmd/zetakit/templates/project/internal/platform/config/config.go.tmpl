@@ -23,16 +23,19 @@ const (
 // Target configures one generated client. Streams default to no total deadline.
 type Target struct {
 	Mode          Mode          `yaml:"mode"`
+	Service       string        `yaml:"service"`
+	Balancer      string        `yaml:"balancer"`
+	ServerName    string        `yaml:"server_name"`
 	Endpoint      string        `yaml:"endpoint"`
 	Timeout       time.Duration `yaml:"timeout"`
 	StreamTimeout time.Duration `yaml:"stream_timeout"`
 }
 
-func (t *Target) validate(listener netip.AddrPort) error {
+func (t *Target) validate(listener netip.AddrPort, r Registry) error {
 	switch t.Mode {
 	case Local:
-		if t.Endpoint != "" || t.Timeout != 0 || t.StreamTimeout != 0 {
-			return errors.New("only remote modules accept endpoint and timeouts")
+		if *t != (Target{Mode: Local}) {
+			return errors.New("local modules only accept mode")
 		}
 		return nil
 	case Remote:
@@ -44,6 +47,12 @@ func (t *Target) validate(listener netip.AddrPort) error {
 	}
 	if t.Timeout == 0 {
 		t.Timeout = connectclient.DefaultUnaryTimeout
+	}
+	if t.Service != "" {
+		return t.validateService(r)
+	}
+	if t.Balancer != "" {
+		return errors.New("balancer requires service")
 	}
 	u, port, err := connectclient.ParseEndpoint(t.Endpoint)
 	if err != nil {
@@ -57,13 +66,17 @@ func (t *Target) validate(listener netip.AddrPort) error {
 
 // Config contains the listener settings for the local service.
 type Config struct {
-	Auth struct {
+	Center   Center   `yaml:"config_center"`
+	Registry Registry `yaml:"registry"`
+	Auth     struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"auth"`
 	Clients map[string]Target `yaml:"clients"`
 	Modules map[string]Target `yaml:"modules"`
 	Server  struct {
-		Address string `yaml:"address"`
+		Address  string `yaml:"address"`
+		CertFile string `yaml:"cert_file"`
+		KeyFile  string `yaml:"key_file"`
 	} `yaml:"server"`
 }
 
@@ -71,9 +84,15 @@ var _ validator = (*Config)(nil)
 
 // Validate checks the local listener and applies remote timeout defaults.
 func (cfg *Config) Validate() error {
+	if err := cfg.Center.Validate(); err != nil {
+		return err
+	}
 	addr, err := netip.ParseAddrPort(cfg.Server.Address)
-	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 {
-		return errors.New("server.address must be a loopback IP with a nonzero port")
+	if err != nil || addr.Port() == 0 {
+		return errors.New("server.address must be an IP with a nonzero port")
+	}
+	if err := cfg.validateRegistry(addr); err != nil {
+		return err
 	}
 	for name, target := range cfg.Clients {
 		if _, ok := cfg.Modules[name]; ok {
@@ -83,13 +102,13 @@ func (cfg *Config) Validate() error {
 			return fmt.Errorf("clients.%s must be remote", name)
 		}
 		target.Mode = Remote
-		if err := target.validate(addr); err != nil {
+		if err := target.validate(addr, cfg.Registry); err != nil {
 			return fmt.Errorf("clients.%s: %w", name, err)
 		}
 		cfg.Clients[name] = target
 	}
 	for name, target := range cfg.Modules {
-		if err := target.validate(addr); err != nil {
+		if err := target.validate(addr, cfg.Registry); err != nil {
 			return fmt.Errorf("modules.%s: %w", name, err)
 		}
 		cfg.Modules[name] = target

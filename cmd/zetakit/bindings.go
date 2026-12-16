@@ -73,7 +73,12 @@ func (p project) insertTarget(data []byte, local bool) ([]byte, error) {
 			if local {
 				b.WriteString("    mode: local\n")
 			} else {
-				fmt.Fprintf(&b, "    mode: remote\n    endpoint: http://127.0.0.1:%d\n    timeout: 3s\n    stream_timeout: 0s\n", p.Port)
+				settings, err := remoteSettings(data, p.Name, fmt.Sprintf("127.0.0.1:%d", p.Port))
+				if err != nil {
+					return nil, err
+				}
+				b.WriteString("    mode: remote\n")
+				b.WriteString(settings)
 			}
 		}
 		b.WriteString(line)

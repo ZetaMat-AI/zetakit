@@ -1,0 +1,86 @@
+package bootstrap
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+
+	"github.com/ZetaMat-AI/zetakit/configcenter"
+	"github.com/ZetaMat-AI/zetakit/contrib/nacos"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+type runtimeLevel struct {
+	settings *configcenter.Snapshot[config.Runtime]
+}
+
+func (l runtimeLevel) Level() slog.Level { return l.settings.Current().Level() }
+
+func validateCenter(c config.Center) error {
+	if !c.Enabled || c.Provider != "nacos" {
+		return nil
+	}
+	if err := nacos.ValidateServers(c.Nacos.Servers); err != nil {
+		return err
+	}
+	return nacos.ValidateDocument(c.Nacos.DataID, c.Nacos.Group, c.Nacos.Namespace)
+}
+
+func openSource(c config.Center) (configcenter.Source, error) {
+	switch c.Provider {
+	case "file":
+		return configcenter.File(c.File), nil
+	case "nacos":
+		n := c.Nacos
+		return nacos.NewConfig(n.DataID,
+			nacos.WithServers(n.Servers...), nacos.WithGroup(n.Group), nacos.WithNamespace(n.Namespace),
+			nacos.WithCredentials(os.Getenv("NACOS_USERNAME"), os.Getenv("NACOS_PASSWORD")),
+		)
+	default:
+		return nil, errors.New("unsupported config_center.provider")
+	}
+}
+
+func registerCenter(lc fx.Lifecycle, cfg config.Config, settings *configcenter.Snapshot[config.Runtime], logger *slog.Logger) {
+	c := cfg.Center
+	if !c.Enabled {
+		return
+	}
+	opts := []configcenter.Option{configcenter.WithErrorHandler(func(err error) {
+		if errors.Is(err, configcenter.ErrLoad) {
+			logger.Error("configuration read failed, keeping previous settings")
+			return
+		}
+		logger.Error("configuration update rejected, keeping previous settings")
+	})}
+	if c.Watch && c.Provider == "nacos" {
+		opts = append(opts, configcenter.WithWatch())
+	}
+	if c.PollInterval > 0 {
+		opts = append(opts, configcenter.WithPollInterval(c.PollInterval))
+	}
+	var stop func() error
+	lc.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error {
+			source, err := openSource(c)
+			if err != nil {
+				return errors.New("config_center: cannot open source")
+			}
+			stop, err = settings.Bind(ctx, source, func(data []byte) (config.Runtime, error) {
+				return config.Decode[config.Runtime](bytes.NewReader(data))
+			}, opts...)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return errors.New("config_center: initial load or validation failed")
+			}
+			return nil
+		},
+		OnStop: func(context.Context) error { return stop() },
+	})
+}

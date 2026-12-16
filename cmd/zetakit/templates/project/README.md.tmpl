@@ -83,6 +83,95 @@ modules:
 
 从配置中移除模块即可停用对应路由。保留 `# zetakit:modules` 供后续命令插入配置。客户端在 `internal/clients/<模块>` 装配，调用方注入生成的客户端接口。切换模式只改 YAML。远程一元请求默认 3 秒，流式请求默认无总时长限制。
 
+## 配置中心
+
+`config_center.enabled` 和 `registry.enabled` 默认关闭，可以独立启用。每个进程读取一份运行时文档。以库存服务为例，先在 Nacos 默认命名空间、`DEFAULT_GROUP` 发布 Data ID 为 `inventory.yaml` 的 YAML 文档，内容只需一行。
+
+```yaml
+log_level: info
+```
+
+在本地启动配置中替换 `config_center` 段，再启动服务。需要鉴权时从进程环境注入 `NACOS_USERNAME` 和 `NACOS_PASSWORD`。自定义命名空间用 `nacos.namespace` 填写 ID。
+
+```yaml
+config_center:
+  enabled: true
+  provider: nacos
+  watch: true
+  nacos:
+    servers: ["127.0.0.1:8848"]
+    group: DEFAULT_GROUP
+    data_id: inventory.yaml
+```
+
+- `watch: true` 订阅变更，默认每 30 秒重新读取一次，补偿漏掉的通知。用 `poll_interval` 调整周期。只在启动时加载一次可设 `watch: false` 并省略轮询周期。
+- 首次加载或校验失败时启动中止。运行中读取失败会重试，校验失败保留上一份有效配置。文档必须完整，未知字段、多份 YAML 和不支持的日志级别都会被拒绝。
+- 当前支持 `log_level` 的 `debug`、`info`、`warn`、`error`。监听地址、认证、路由和注册中心仍在本地配置，变更后重启进程。不要把完整的启动文件或密钥发布到运行时文档。
+
+本地开发可将同一份运行时文档保存到 `configs/runtime/inventory.yaml`，改用文件轮询。路径相对进程工作目录。
+
+```yaml
+config_center:
+  enabled: true
+  provider: file
+  file: configs/runtime/inventory.yaml
+  watch: true
+  poll_interval: 1s
+```
+
+## 服务注册与发现
+
+默认 `registry.enabled: false`，本地模块仍走进程内调用，远程模块使用固定 `endpoint`。按进程启用注册中心。命名客户端由 Fx 管理，同一进程内共享。注册和订阅使用同一套 Nacos 地址、命名空间 ID、分组和集群。
+
+下面的库存服务在本地监听 9002。把这段配置合并到 `configs/inventory.yaml`，替换已有的同名字段。
+
+```yaml
+server:
+  address: "127.0.0.1:9002"
+registry:
+  enabled: true
+  provider: nacos
+  nacos:
+    servers: ["127.0.0.1:8848"]
+    group: DEFAULT_GROUP
+    cluster: DEFAULT
+  register:
+    name: inventory
+    weight: 1
+```
+
+Gateway 只订阅库存服务，省略 `registry.register`。在 Gateway 的 YAML 中保留自己的监听地址，把目标的 `endpoint` 替换为 `service`。
+
+```yaml
+registry:
+  enabled: true
+  provider: nacos
+  nacos:
+    servers: ["127.0.0.1:8848"]
+modules:
+  inventory:
+    mode: remote
+    service: inventory
+    balancer: round_robin
+    timeout: 3s
+    stream_timeout: 0s
+  # zetakit:modules
+```
+
+- 独立订单服务使用 `clients.inventory.service`，省略 `mode`。只声明实际调用的下游。Server 和 Gateway 使用 `modules`，只有 `remote` 支持服务发现。启用 Nacos 后新增的远程路由和客户端默认使用服务名，已存在的固定地址保留。
+- 选择 `round_robin` 或 `weighted_round_robin`。每次调用选一次实例，长流保持原连接。空列表返回 `Unavailable`，不会自动重试。订阅只更新已声明服务的实例，无法自动新增路由或权限。
+- Nacos 鉴权从进程环境读取 `NACOS_USERNAME` 和 `NACOS_PASSWORD`。自定义命名空间填写 `registry.nacos.namespace` 的 ID。确认 SDK 能访问 Nacos 服务端口和对应 gRPC 端口。示例使用同机回环地址。
+- 跨主机服务需填写 `server.cert_file`、`server.key_file`，绑定 `0.0.0.0` 时必须提供 `registry.register.advertise_ip`，可填 `${POD_IP}`。客户端按系统信任根验证证书，若证书使用域名，在目标设置 `server_name`。对外服务另需配置认证和访问范围。
+
+| 提供者 | 可注册 | 适用场景 |
+| --- | --- | --- |
+| `nacos` | 是 | 临时实例注册，订阅健康、启用且权重大于零的实例 |
+| `memory` | 是 | 进程内测试，必须共享同一个注册中心实例 |
+| `static` | 否 | 在 YAML 的 `registry.static.<服务名>` 声明多条 `endpoint` 和 `weight` |
+| `dns` | 否 | `service` 填完整 SRV 名，如 `_grpc._tcp.inventory.default.svc.cluster.local`，按 `registry.dns_interval` 刷新，默认 30 秒，使用 HTTPS |
+
+仅发现的提供者应删除 `register` 段。修改 YAML 后重启相应进程，Nacos 实例变化由订阅自动同步。
+
 ## 从 Proto 增加一个 RPC
 
 新模块已经导入 [zetakit/v1/options.proto](api/proto/zetakit/v1/options.proto)。例如在材料服务中增加查询，在 service 内声明方法，在 service 外定义对应消息。

@@ -29,7 +29,13 @@ func Load[T any](path string) (result T, err error) {
 		}
 	}()
 
-	decoder := yaml.NewDecoder(file)
+	return Decode[T](file)
+}
+
+// Decode shares strict YAML decoding and validation with runtime updates.
+func Decode[T any](r io.Reader) (T, error) {
+	var zero T
+	decoder := yaml.NewDecoder(r)
 	decoder.KnownFields(true)
 	var cfg *T
 	if err := decoder.Decode(&cfg); err != nil {

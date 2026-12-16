@@ -2,10 +2,13 @@
 package clients
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
 
 	"connectrpc.com/connect/v2"
 	"github.com/ZetaMat-AI/zetakit/connectclient"
+	"github.com/ZetaMat-AI/zetakit/registry"
 	"go.uber.org/fx"
 
 	"{{.Module}}/internal/platform/config"
@@ -45,13 +48,29 @@ func Provide[T any](name string, target config.Target, create func(*connect.Clie
 			return create(client.Connect), nil
 		})
 	case config.Remote:
+		opts := []connectclient.Option{
+			connectclient.WithUnaryTimeout(target.Timeout),
+			connectclient.WithStreamTimeout(target.StreamTimeout),
+		}
+		if target.ServerName != "" {
+			opts = append(opts, connectclient.WithTLSConfig(&tls.Config{ServerName: target.ServerName, MinVersion: tls.VersionTLS12}))
+		}
+		if target.Service != "" {
+			return fx.Provide(func(lifecycle fx.Lifecycle, hooks Hooks, source registry.Discovery) (T, error) {
+				client, err := connectclient.NewDiscovered(target.Service, append(opts, hooks.option(name, target), connectclient.WithBalancer(target.Balancer))...)
+				if err != nil {
+					var zero T
+					return zero, err
+				}
+				lifecycle.Append(fx.Hook{
+					OnStart: func(ctx context.Context) error { return client.Start(ctx, source) },
+					OnStop:  func(context.Context) error { return client.Close() },
+				})
+				return create(client.Connect), nil
+			})
+		}
 		return fx.Provide(func(lifecycle fx.Lifecycle, hooks Hooks) (T, error) {
-			client, err := connectclient.NewRemote(
-				target.Endpoint,
-				hooks.option(name, target),
-				connectclient.WithUnaryTimeout(target.Timeout),
-				connectclient.WithStreamTimeout(target.StreamTimeout),
-			)
+			client, err := connectclient.NewRemote(target.Endpoint, append(opts, hooks.option(name, target))...)
 			if err != nil {
 				var zero T
 				return zero, err
