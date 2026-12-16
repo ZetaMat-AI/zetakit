@@ -1,0 +1,41 @@
+// Package identity represents verified caller permissions independent of transport.
+package identity
+
+import (
+	"context"
+
+	"github.com/ZetaMat-AI/zetakit/apperr"
+	"github.com/ZetaMat-AI/zetakit/set"
+)
+
+// Code identifies one action on one resource. Empty codes never grant access.
+type Code string
+
+var (
+	ErrUnauthenticated = apperr.New(apperr.Unauthenticated, "authentication required")
+	ErrForbidden       = apperr.New(apperr.PermissionDenied, "permission denied")
+)
+
+// Principal is an immutable snapshot of a verified subject's grants.
+type Principal struct {
+	Subject string
+	grants  set.Set[Code]
+}
+
+// New copies the verified codes. Grants are exact and case-sensitive.
+func New(subject string, codes ...Code) Principal {
+	return Principal{Subject: subject, grants: set.New(codes...)}
+}
+
+type principalKey struct{}
+
+// WithPrincipal binds a verified identity to the request.
+func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// Current reports whether a verified subject is available.
+func Current(ctx context.Context) (Principal, bool) {
+	p, ok := ctx.Value(principalKey{}).(Principal)
+	return p, ok && p.Subject != ""
+}
