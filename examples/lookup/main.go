@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context) error {
 	// In a service, use the generated registration function and client instead.
-	server := connect.NewServer()
+	server := connect.NewServer(mapper.Interceptor())
 	spec := connect.Spec{Procedure: "/example.v1.Directory/Lookup"}
 	server.Register(connect.Method{Spec: spec, Handler: lookup})
 	client, err := connectclient.NewInProcess(server)
@@ -65,7 +65,7 @@ func lookup(_ context.Context, _ connect.Spec, stream connect.ServerStream) erro
 		return err
 	}
 	if id.GetValue() != "42" {
-		return mapper.ToConnect(apperr.New(apperr.NotFound, "user not found", apperr.WithCode(userNotFound)))
+		return apperr.New(apperr.NotFound, "user not found", apperr.WithCode(userNotFound))
 	}
 	return stream.Send(wrapperspb.String("Ada"))
 }
