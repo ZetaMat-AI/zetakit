@@ -30,6 +30,14 @@ type method struct {
 	In, Out                         []field
 }
 
+func (m method) AllFields() []field {
+	return slices.Concat(m.In, m.Out)
+}
+
+func (m method) HasInputItems() bool {
+	return slices.ContainsFunc(m.In, func(f field) bool { return f.Item != nil })
+}
+
 func (m method) HasItems() bool {
 	return slices.ContainsFunc(m.Out, func(f field) bool { return f.Item != nil })
 }
@@ -123,8 +131,7 @@ func readServices(dir string, p project, targets map[string]bool) (map[string]co
 	return services, nil
 }
 
-// Only the top-level response can contain lists. List elements and requests
-// share the same scalar-only rules, including the normalized name checks.
+// Requests and responses allow one level of lists. Their elements must be flat.
 func messageFields(msg *protogen.Message, allowLists bool) ([]field, bool) {
 	var fields []field
 	seen := map[string]bool{}
@@ -212,7 +219,7 @@ func newItemNames(svc *protogen.Service, inbound bool) itemNames {
 }
 
 func (names itemNames) declare(m method) error {
-	for _, f := range m.Out {
+	for _, f := range m.AllFields() {
 		if f.Item == nil {
 			continue
 		}
@@ -238,7 +245,7 @@ func describe(module, target string, m *protogen.Method) (method, bool) {
 	if !localMessage(m.Input, path) || !localMessage(m.Output, path) {
 		return spec, false
 	}
-	in, ok := messageFields(m.Input, false)
+	in, ok := messageFields(m.Input, true)
 	if !ok {
 		return spec, false
 	}

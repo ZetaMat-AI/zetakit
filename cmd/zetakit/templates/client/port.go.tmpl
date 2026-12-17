@@ -6,11 +6,11 @@ import "context"
 {{range .Methods}}
 // {{.Type}}Input contains the request fields for {{$.Title}}.{{.Name}}.
 type {{.Type}}Input struct {{if .In}}{
-    {{range .In}}{{.Name}} {{.Type}}
+    {{range .In}}{{.Name}} {{if .Item}}[]{{$.Title}}{{.Item.Type}}{{else}}{{.Type}}{{end}}
     {{end}}
 }{{else}}{}{{end}}
 
-{{range .Out}}{{with .Item}}{{if .Declare}}
+{{range .AllFields}}{{with .Item}}{{if .Declare}}
 type {{$.Title}}{{.Type}} struct {
     {{range .Fields}}{{.Name}} {{.Type}}
     {{end}}

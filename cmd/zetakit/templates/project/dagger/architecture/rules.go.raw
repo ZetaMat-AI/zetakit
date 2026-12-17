@@ -64,6 +64,9 @@ func (r rules) violation(owner, dir, dep string) string {
 		return "核心层禁止依赖 HTTP 或日志包"
 	}
 	own := modules + owner + "/"
+	if (layer == "domain" || layer == "application") && dep == "github.com/samber/lo" {
+		return ""
+	}
 	if layer == "domain" && dep == kitModule+"/aggregate" {
 		return ""
 	}

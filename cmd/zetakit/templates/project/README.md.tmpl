@@ -237,7 +237,7 @@ Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关�
 
 用 `zetakit add module inventory --empty` 创建空服务，跳过示例 RPC 和存储。保留 `service InventoryService {}` 时，生成器继续维护 Fx 和空权限表。添加首个 RPC 时声明 `(zetakit.v1.method)` 并执行 `make generate`。
 
-已有 RPC 且未托管的无注解服务保持手写模式。生成器支持本模块 v1 包的顶层消息和一元 RPC。请求使用标量字段。响应还支持 `repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
+已有 RPC 且未托管的无注解服务保持手写模式。生成器支持本模块 v1 包的顶层消息和一元 RPC。请求和响应均支持标量、`repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
 
 ## 添加下游客户端
 

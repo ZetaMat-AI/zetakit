@@ -22,9 +22,18 @@ func New({{if .Commands}}commands inbound.Commands,{{end}}{{if .Queries}}queries
 }
 {{range .Operations}}
 func (h *Handler) {{.Name}}(ctx context.Context, req *v1.{{.Input}}) (*v1.{{.Output}}, error) {
-    {{if .Out}}out, {{end}}err := h.{{.Receiver}}.{{.Name}}(ctx, inbound.{{.Name}}Input{
+    {{if .HasInputItems}}in := inbound.{{.Name}}Input{
+        {{range .In}}{{.Name}}: {{if .Item}}make([]inbound.{{.Item.Type}}, len(req.Get{{.Wire}}())){{else}}req.Get{{.Wire}}(){{end}},
+        {{end}}}
+    {{range $f := .In}}{{with .Item}}
+    for i{{if .Fields}}, item{{end}} := range req.Get{{$f.Wire}}() {
+        in.{{$f.Name}}[i] = inbound.{{.Type}}{
+            {{range .Fields}}{{.Name}}: item.Get{{.Wire}}(),
+            {{end}}}
+    }
+    {{end}}{{end}}{{end}}{{if .Out}}out, {{end}}err := h.{{.Receiver}}.{{.Name}}(ctx, {{if .HasInputItems}}in{{else}}inbound.{{.Name}}Input{
         {{range .In}}{{.Name}}: req.Get{{.Wire}}(),
-        {{end}}})
+        {{end}}}{{end}})
     if err != nil {
         return nil, err
     }

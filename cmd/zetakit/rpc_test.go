@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/compiler/protogen"
@@ -48,7 +49,7 @@ func TestDescribeRPC(t *testing.T) {
 	for _, rpc := range plugin.Files[0].Services[0].Methods {
 		t.Run(rpc.GoName, func(t *testing.T) {
 			spec, simple := describe("example.com/shop", "inventory", rpc)
-			if spec.Name != rpc.GoName || simple != (rpc.GoName == "Get" || rpc.GoName == "List") {
+			if spec.Name != rpc.GoName || simple != (rpc.GoName == "Get" || rpc.GoName == "List" || rpc.GoName == "PutAll") {
 				t.Fatalf("unexpected RPC classification: %+v simple=%v", spec, simple)
 			}
 			if !simple {
@@ -58,7 +59,12 @@ func TestDescribeRPC(t *testing.T) {
 				{Name: "ProductID", Wire: "ProductId", Type: "string"},
 				{Name: "Count", Wire: "Count", Type: "uint64"},
 			}
-			if rpc.GoName == "List" {
+			if rpc.GoName == "PutAll" {
+				if len(spec.In) != 2 || spec.In[0].Type != "[]string" || spec.In[1].Type != "[]Item" ||
+					!spec.HasInputItems() || !slices.Equal(spec.In[1].Item.Fields, want) {
+					t.Fatalf("unexpected request mapping: %+v", spec)
+				}
+			} else if rpc.GoName == "List" {
 				if len(spec.Out) != 2 || spec.Out[0].Type != "[]string" || spec.Out[1].Type != "[]Item" ||
 					spec.Out[1].Item == nil || !slices.Equal(spec.Out[1].Item.Fields, want) {
 					t.Fatalf("unexpected list mapping: %+v", spec)
@@ -66,9 +72,23 @@ func TestDescribeRPC(t *testing.T) {
 			} else if !slices.Equal(spec.In, want) || !slices.Equal(spec.Out, want) {
 				t.Fatalf("unexpected scalar mapping: %+v", spec)
 			}
+			if err := newItemNames(plugin.Files[0].Services[0], false).declare(spec); err != nil {
+				t.Fatal(err)
+			}
 			for _, name := range []string{"adapter", "port"} {
-				if _, err := renderFile("templates/client/"+name+".go.tmpl", service{Module: "example.com/shop", Caller: "order", Target: "inventory", Title: "Inventory", Methods: []method{spec}}); err != nil {
+				body, err := renderFile("templates/client/"+name+".go.tmpl", service{Module: "example.com/shop", Caller: "order", Target: "inventory", Title: "Inventory", Methods: []method{spec}})
+				if err != nil {
 					t.Fatal(err)
+				}
+				if rpc.GoName == "PutAll" {
+					text := strings.Join(strings.Fields(string(body)), " ")
+					want := "Items []InventoryItem"
+					if name == "adapter" {
+						want = "req.Items[i] = &v1.Item{ ProductId: item.ProductID,"
+					}
+					if !strings.Contains(text, want) {
+						t.Fatalf("missing %q in %s", want, text)
+					}
 				}
 			}
 		})

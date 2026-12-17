@@ -51,7 +51,7 @@ internal/modules/{{.Name}}/
 
 ## 读写端口
 
-[写入接口](../../internal/modules/{{.Name}}/ports/inbound/command.go) 按能力组合成 `Commands`，[查询接口](../../internal/modules/{{.Name}}/ports/inbound/query.go) 组合成 `Queries`。Handler 只注入这两个接口。每个模块的 `command.Service` 和 `query.Service` 各注册一次。{{if .Annotated}}修改 Proto 并运行 `make generate` 后，打开对应的用例文件实现业务逻辑。[入站装配](../../internal/bootstrap/{{.Name}}/inbound.gen.go)、入站接口、DTO、Handler 和权限由生成器维护。存储依赖在 [module.go](../../internal/bootstrap/{{.Name}}/module.go) 调整。{{else}}新增方法时，扩展对应接口并在同一个 Service 上实现方法。{{end}}
+[写入接口](../../internal/modules/{{.Name}}/ports/inbound/command.go) 按能力组合成 `Commands`，[查询接口](../../internal/modules/{{.Name}}/ports/inbound/query.go) 组合成 `Queries`。Handler 只注入这两个接口。每个模块的 `command.Service` 和 `query.Service` 各注册一次。{{if .Annotated}}修改 Proto 并运行 `make generate` 后，打开对应的用例文件实现业务逻辑。删除 RPC 时，生成器清理未修改的旧骨架。按警告路径处理保留的手写实现，并同步本页的示例。[入站装配](../../internal/bootstrap/{{.Name}}/inbound.gen.go)、入站接口、DTO、Handler 和权限由生成器维护。存储依赖在 [module.go](../../internal/bootstrap/{{.Name}}/module.go) 调整。{{else}}新增方法时，扩展对应接口并在同一个 Service 上实现方法。{{end}}
 
 [出站端口](../../internal/modules/{{.Name}}/ports/outbound/store.go) 将 `Find` 放在 `Reader`，将 `Save` 放在 `Writer`。查询和写入服务各自只依赖一个小接口。`Store` 嵌入两者，供内存适配器检查是否同时实现读写。切换独立读库和写库时，在 Fx 中分别绑定两个实现。
 

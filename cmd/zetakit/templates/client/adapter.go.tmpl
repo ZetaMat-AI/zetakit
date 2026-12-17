@@ -24,9 +24,18 @@ func New{{.Title}}(client pb.{{.Title}}ServiceClient) *{{.Title}} {
 {{range .Methods}}
 // {{.Name}} translates the request, response and downstream errors.
 func (a *{{$.Title}}) {{.Name}}(ctx context.Context, in outbound.{{.Type}}Input) (outbound.{{.Type}}Output, error) {
-    {{if .Out}}resp{{else}}_{{end}}, err := a.client.{{.Name}}(ctx, &v1.{{.Input}}{
+    {{if .HasInputItems}}req := &v1.{{.Input}}{
+        {{range .In}}{{.Wire}}: {{if .Item}}make([]*v1.{{.Item.Type}}, len(in.{{.Name}})){{else}}in.{{.Name}}{{end}},
+        {{end}}}
+    {{range $f := .In}}{{with .Item}}
+    for i{{if .Fields}}, item{{end}} := range in.{{$f.Name}} {
+        req.{{$f.Wire}}[i] = &v1.{{.Type}}{
+            {{range .Fields}}{{.Wire}}: item.{{.Name}},
+            {{end}}}
+    }
+    {{end}}{{end}}{{end}}{{if .Out}}resp{{else}}_{{end}}, err := a.client.{{.Name}}(ctx, {{if .HasInputItems}}req{{else}}&v1.{{.Input}}{
         {{range .In}}{{.Wire}}: in.{{.Name}},
-        {{end}}})
+        {{end}}}{{end}})
     if err != nil {
         return outbound.{{.Type}}Output{}, connecterr.FromConnect(err)
     }
