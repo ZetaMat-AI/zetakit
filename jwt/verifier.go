@@ -4,6 +4,7 @@ package jwt
 import (
 	"bytes"
 	"context"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
 	"errors"
@@ -55,18 +56,50 @@ func NewHMAC[T any, P claimsPtr[T]](secret []byte, opts ...Option) (Verifier[T],
 
 // NewRS256 parses a PEM-encoded RSA public key once. Private keys are not accepted.
 func NewRS256[T any, P claimsPtr[T]](publicKeyPEM []byte, opts ...Option) (Verifier[T], error) {
+	key, err := parsePublicKey(publicKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+	return newVerifier[T, P](jwt.SigningMethodRS256, key, opts)
+}
+
+func parsePublicKey(data []byte) (*rsa.PublicKey, error) {
 	const minBits = 2048
-	key, err := jwt.ParseRSAPublicKeyFromPEM(publicKeyPEM)
+	key, err := jwt.ParseRSAPublicKeyFromPEM(data)
 	if err != nil || key.N.BitLen() < minBits {
 		return nil, errors.New("jwt: RS256 requires a PEM RSA public key of at least 2048 bits")
 	}
-	return newVerifier[T, P](jwt.SigningMethodRS256, key, opts)
+	return key, nil
+}
+
+// NewRS256KeySet requires a known kid and pins RS256 for every key. It parses
+// the supplied public keys at construction. WithKeyID is for single-key use.
+func NewRS256KeySet[T any, P claimsPtr[T]](publicKeys map[string][]byte, opts ...Option) (Verifier[T], error) {
+	if len(publicKeys) == 0 {
+		return nil, errors.New("jwt: empty public key set")
+	}
+	keys := make(map[string]*rsa.PublicKey, len(publicKeys))
+	for id, data := range publicKeys {
+		if id == "" || strings.TrimSpace(id) != id {
+			return nil, errors.New("jwt: invalid public key ID")
+		}
+		key, err := parsePublicKey(data)
+		if err != nil {
+			return nil, err
+		}
+		keys[id] = key
+	}
+	return newVerifier[T, P](jwt.SigningMethodRS256, keys, opts)
 }
 
 func newVerifier[T any, P claimsPtr[T]](method jwt.SigningMethod, key any, opts []Option) (Verifier[T], error) {
 	var cfg options
 	if err := cfg.apply(opts); err != nil {
 		return nil, err
+	}
+	keys, multiple := key.(map[string]*rsa.PublicKey)
+	if multiple && cfg.keyID != nil {
+		return nil, errors.New("jwt: WithKeyID cannot be combined with a public key set")
 	}
 	parserOpts := []jwt.ParserOption{
 		jwt.WithValidMethods([]string{method.Alg()}),
@@ -83,6 +116,13 @@ func newVerifier[T any, P claimsPtr[T]](method jwt.SigningMethod, key any, opts 
 		parser:      jwt.NewParser(parserOpts...),
 		hasAudience: cfg.audience != "",
 		key: func(token *jwt.Token) (any, error) {
+			if multiple {
+				id, _ := token.Header["kid"].(string)
+				if keys[id] == nil {
+					return nil, ErrInvalidToken
+				}
+				return keys[id], nil
+			}
 			if cfg.keyID != nil && token.Header["kid"] != *cfg.keyID {
 				return nil, ErrInvalidToken
 			}

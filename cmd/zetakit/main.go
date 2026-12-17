@@ -6,20 +6,20 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 const usage = `usage:
   zetakit init -module example.com/myapp [-dir .] [-local]
   zetakit add module <name> [-dir .] [--dry-run]
   zetakit add client <target> --to <caller> [-dir .] [--dry-run]
+  zetakit proto-deps [-dir .] [--dry-run]
   zetakit generate [-dir .] [--dry-run]
   zetakit version
   zetakit doctor [-dir .]
@@ -59,7 +59,7 @@ func run(args []string) error {
 		}
 		fmt.Printf("zetakit %s, template %s\n", version, templateVersion)
 		return nil
-	case "doctor", "upgrade", "generate":
+	case "doctor", "upgrade", "generate", "proto-deps":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		dir := flags.String("dir", ".", "project directory")
 		var dry bool
@@ -74,6 +74,9 @@ func run(args []string) error {
 		}
 		if args[0] == "doctor" {
 			return doctor(*dir)
+		}
+		if args[0] == "proto-deps" {
+			return syncProtoDeps(*dir, dry)
 		}
 		if args[0] == "generate" {
 			return generateRPCs(*dir, "", "", dry)
@@ -138,9 +141,13 @@ func initProject(dir string, p project) error {
 	for _, name := range []string{"api/proto", "gen/go", "internal/modules"} {
 		files[name+"/.gitkeep"] = nil
 	}
-	m := newManifest(p)
-	m.track(files)
-	files[manifestPath], err = yaml.Marshal(m)
+	deps, err := lockedProtos(files[bufLock])
+	if err != nil {
+		return err
+	}
+	maps.Copy(files, deps)
+	m := newManifest()
+	err = m.initialize(files)
 	if err != nil {
 		return err
 	}

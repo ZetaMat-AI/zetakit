@@ -11,10 +11,9 @@ import (
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
-	"go.yaml.in/yaml/v3"
 )
 
-func inspect(dir string) (project, manifest, []byte, error) {
+func inspect(dir string) (project, manifest, fileset, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return project{}, manifest{}, nil, err
@@ -25,7 +24,6 @@ func inspect(dir string) (project, manifest, []byte, error) {
 		return p, manifest{}, nil, err
 	}
 	m, b, err := loadManifest(root, p)
-	p.Local = m.Local
 	return p, m, b, err
 }
 
@@ -35,9 +33,9 @@ func missingLocalTest(path string, err error) bool {
 }
 
 func doctor(dir string) error {
-	p, m, _, err := inspect(dir)
+	p, m, before, err := inspect(dir)
 	if err != nil {
-		return fmt.Errorf("%w\nFor a legacy project, initialize a separate project, recreate modules in port order, review diffs and migrate configuration before adopting zetakit.yaml", err)
+		return err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -45,8 +43,10 @@ func doctor(dir string) error {
 	}
 	defer root.Close()
 	var issues []error
-	if err := m.requireCurrent(); err != nil {
+	if err := m.requireCurrent(before); err != nil {
 		issues = append(issues, err)
+	} else if before[lockPath] == nil {
+		issues = append(issues, errors.New("legacy zetakit.yaml: run zetakit generate to split out zetakit.lock"))
 	}
 	for _, tool := range []string{"go", "buf", "make", "dagger"} {
 		path, err := exec.LookPath(tool)
@@ -94,6 +94,10 @@ func doctor(dir string) error {
 	}
 	for path, hash := range m.Baseline {
 		b, err := root.ReadFile(path)
+		if strings.HasPrefix(path, protoDir) && (err != nil || digest(b) != hash) {
+			issues = append(issues, fmt.Errorf("%s: check local edits and run make proto-deps", path))
+			continue
+		}
 		if missingLocalTest(path, err) {
 			continue
 		}
@@ -133,7 +137,7 @@ func upgrade(dir string, dry bool) error {
 		return err
 	}
 	for _, name := range p.Names {
-		p.Name, p.Title, p.Port = name, title(name), m.Modules[name]
+		p.Name, p.Title, p.Port = name, title(name), m.Modules[name].Port
 		module := p
 		module.Annotated = m.Baseline[fxPath(name)] != ""
 		generated, err := module.render("module")
@@ -157,19 +161,31 @@ func upgrade(dir string, dry bool) error {
 	}
 	maps.Copy(files, generatedRPCs)
 	var patch, notes strings.Builder
-	fmt.Fprintf(&notes, "# ZetaKit %s → %s\n\nReview with git apply --check zetakit-upgrade.patch before applying it manually. Run make check afterwards. Review configuration and contract changes separately.\n", m.Template, templateVersion)
+	fmt.Fprintf(&notes, "# ZetaKit %s → %s\n\nReview with git apply --check zetakit-upgrade.patch before applying it manually. Run make proto-deps and make check afterwards. Review configuration and contract changes separately.\n", m.Template, templateVersion)
+	if _, ok := m.Baseline["buf.lock"]; !ok {
+		notes.WriteString("\nProtovalidate: use a ZetaKit revision with connectvalidate. Merge the buf.build/bufbuild/protovalidate dependency into buf.yaml, preserve other dependencies and review buf.lock. Run buf dep update if merging an existing lock. Review go.mod for the matching gRPC version and local CLI tool, then run go mod tidy. Add constraints to existing requests explicitly and run make generate.\n")
+	}
 	if _, ok := m.Baseline["internal/platform/discovery/directory.go"]; !ok {
 		notes.WriteString("\nService discovery is opt-in. Review go.mod separately and add the matching ZetaKit core and github.com/ZetaMat-AI/zetakit/contrib/nacos modules. Local builds need replace directives for both. Run go mod tidy. Keep existing endpoint settings until registry.enabled is configured.\n")
 	}
 	if m.Schema == 1 {
 		notes.WriteString("\nClient dependencies now cover the complete service. Move custom mappings into separate handwritten files. Review and retire old *_rpc.go files listed below before building. Rename Get and Put consumers to <Service>Getter and <Service>Writer. Run make generate after applying the patch.\n")
 	}
+	if err := retireMiddleware(root, m.Baseline, &patch, &notes); err != nil {
+		return err
+	}
 	for _, name := range p.Names {
+		if err := retireAuthorization(root, name, m.Baseline, &patch, &notes); err != nil {
+			return err
+		}
 		if err := planInboundSplit(root, name, m.Baseline, files, &patch, &notes); err != nil {
 			return err
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(m.Baseline)) {
+		if strings.HasPrefix(path, protoDir) {
+			continue
+		}
 		if _, ok := files[path]; !ok {
 			fmt.Fprintln(&notes, "- Review separately (project-owned or retired):", path)
 			if m.Schema == 1 && strings.HasSuffix(path, "_rpc.go") {
@@ -199,12 +215,20 @@ func upgrade(dir string, dry bool) error {
 		m.Baseline[path] = digest(files[path])
 	}
 	m.Schema, m.Template = schemaVersion, templateVersion
-	after, err := yaml.Marshal(m)
+	after, err := m.encode(before)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(before, after) {
-		if err := appendDiff(&patch, "a/"+manifestPath, "b/"+manifestPath, before, after); err != nil {
+	for _, path := range []string{manifestPath, lockPath} {
+		if bytes.Equal(before[path], after[path]) {
+			continue
+		}
+		from := "a/" + path
+		if before[path] == nil {
+			from = "/dev/null"
+			fmt.Fprintln(&notes, "- Commit zetakit.yaml and zetakit.lock together. The CLI maintains the lock file.")
+		}
+		if err := appendDiff(&patch, from, "b/"+path, before[path], after[path]); err != nil {
 			return err
 		}
 	}
@@ -219,6 +243,61 @@ func upgrade(dir string, dry bool) error {
 		return err
 	}
 	fmt.Println("Review zetakit-upgrade.patch and zetakit-migration.md. No changes applied.")
+	return nil
+}
+
+func retireMiddleware(root *os.Root, baseline map[string]string, patch, notes *strings.Builder) error {
+	paths := []string{
+		"internal/bootstrap/diagnostics.go",
+		"internal/platform/auth/guard.go",
+		"internal/platform/auth/guard_test.go",
+	}
+	if _, ok := baseline["internal/platform/auth/guard.go"]; ok {
+		notes.WriteString("\nUse a ZetaKit version providing auth and connectserver.Diagnostics. Update project imports to github.com/ZetaMat-AI/zetakit/auth, including custom Fx providers and tests. Review both bootstrap modules and migrate any custom guard behavior before applying the patch.\n")
+	}
+	for _, path := range paths {
+		if err := planRetirement(root, path, baseline, patch, notes, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func retireAuthorization(root *os.Root, name string, baseline map[string]string, patch, notes *strings.Builder) error {
+	for _, group := range []string{"command", "query"} {
+		path := "internal/modules/" + name + "/application/" + group + "/authorization.gen.go"
+		if err := planRetirement(root, path, baseline, patch, notes, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Only propose deleting unmodified, tracked files. Never change the working tree.
+func planRetirement(root *os.Root, path string, baseline map[string]string, patch, notes *strings.Builder, generated bool) error {
+	hash, ok := baseline[path]
+	if !ok {
+		return nil
+	}
+	body, err := root.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		delete(baseline, path)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if digest(body) != hash || (generated && !bytes.HasPrefix(body, []byte("// Code generated by zetakit."))) {
+		fmt.Fprintln(notes, "- Preserve custom code and review manually:", path)
+		return nil
+	}
+	if err := appendDiff(patch, "a/"+path, "/dev/null", body, nil); err != nil {
+		return err
+	}
+	delete(baseline, path)
+	if generated {
+		fmt.Fprintln(notes, "- RPC authorization moves to the Connect server interceptor. Check direct callers before retiring", path)
+	}
 	return nil
 }
 

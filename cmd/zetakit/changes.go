@@ -40,6 +40,10 @@ func applyPlan(dir string, root *os.Root, files fileset, updates []update, dry, 
 	}
 	if dry {
 		for _, u := range updates {
+			if u.after == nil {
+				fmt.Println("remove", u.path)
+				continue
+			}
 			fmt.Println("update", u.path)
 		}
 		return nil

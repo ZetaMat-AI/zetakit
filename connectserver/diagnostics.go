@@ -1,4 +1,4 @@
-package bootstrap
+package connectserver
 
 import (
 	"context"
@@ -10,7 +10,10 @@ import (
 	"github.com/ZetaMat-AI/zetakit/requestid"
 )
 
-func diagnostics(logger *slog.Logger) connect.ServerInterceptor {
+// Diagnostics assigns a fresh request ID and logs one completion per RPC.
+// Put it outside the error mapper to observe the final Connect status.
+// Use logging.New or logging.Filter to include the ID in structured logs.
+func Diagnostics(logger *slog.Logger) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			start := time.Now()
@@ -19,15 +22,20 @@ func diagnostics(logger *slog.Logger) connect.ServerInterceptor {
 				info.ResponseHeader().Set(requestid.Header, requestid.FromContext(ctx))
 			}
 			err := next(ctx, spec, stream)
-			level, code, outcome := result(err)
+			level, code, outcome := requestResult(err)
 			logging.LogRequest(ctx, logger, logging.Request{
-				Level: level, Procedure: spec.Procedure, StatusCode: code, Outcome: outcome, Duration: time.Since(start),
+				Level:      level,
+				Procedure:  spec.Procedure,
+				StatusCode: code,
+				Outcome:    outcome,
+				Duration:   time.Since(start),
 			})
 			return err
 		}
 	}
 }
-func result(err error) (slog.Level, string, string) {
+
+func requestResult(err error) (slog.Level, string, string) {
 	if err == nil {
 		return slog.LevelInfo, "ok", "ok"
 	}

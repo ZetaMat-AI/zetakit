@@ -32,8 +32,8 @@ func (p project) clientRegistry(deps []service) ([]byte, error) {
 // never a copy of the methods or their signatures.
 func projectFiles(dir string, p project, m manifest) (fileset, error) {
 	targets := map[string]bool{}
-	for _, deps := range m.Clients {
-		for _, target := range deps {
+	for _, mod := range m.Modules {
+		for _, target := range mod.Clients {
 			targets[target] = true
 		}
 	}
@@ -53,7 +53,7 @@ func projectFiles(dir string, p project, m manifest) (fileset, error) {
 			return nil, fmt.Errorf("%s: %w", caller, err)
 		}
 		var deps []service
-		names := slices.Clone(m.Clients[caller])
+		names := slices.Clone(m.Modules[caller].Clients)
 		slices.Sort(names)
 		for _, target := range names {
 			dep := service{Module: p.Module, Caller: caller, Target: target, Title: title(target), Methods: services[target].Methods}
@@ -95,13 +95,18 @@ func generateRPCs(dir, caller, target string, dry bool) error {
 	if err != nil {
 		return err
 	}
-	if err := m.requireCurrent(); err != nil {
+	if err := m.requireCurrent(before); err != nil {
 		return err
 	}
 	var updates []update
-	if caller != "" && !slices.Contains(m.Clients[caller], target) {
-		m.Clients[caller] = append(m.Clients[caller], target)
-		slices.Sort(m.Clients[caller])
+	mod, known := m.Modules[caller]
+	if caller != "" && !known {
+		return fmt.Errorf("unknown caller %q", caller)
+	}
+	if caller != "" && !slices.Contains(mod.Clients, target) {
+		mod.Clients = append(mod.Clients, target)
+		slices.Sort(mod.Clients)
+		m.Modules[caller] = mod
 		if err := m.validateGraph(); err != nil {
 			return err
 		}
@@ -134,7 +139,7 @@ func generateRPCs(dir, caller, target string, dry bool) error {
 		}
 		updates = append(updates, update{path, old, body})
 	}
-	if len(files) == 0 && len(updates) == 0 {
+	if len(files) == 0 && len(updates) == 0 && before[lockPath] != nil {
 		return nil
 	}
 	updates, err = m.changes(before, files, updates)
@@ -145,7 +150,7 @@ func generateRPCs(dir, caller, target string, dry bool) error {
 		return err
 	}
 	if !dry {
-		fmt.Printf("Synchronized RPCs: %d created, %d updated\n", len(files), len(updates)-1)
+		fmt.Printf("Synchronized files: %d created, %d updated\n", len(files), len(updates))
 	}
 	return nil
 }

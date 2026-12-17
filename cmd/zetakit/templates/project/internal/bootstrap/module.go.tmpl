@@ -10,15 +10,19 @@ import (
 	"path/filepath"
 
 	"connectrpc.com/connect/v2"
+	"github.com/ZetaMat-AI/zetakit/auth"
 	"github.com/ZetaMat-AI/zetakit/configcenter"
 	"github.com/ZetaMat-AI/zetakit/connecterr"
+	"github.com/ZetaMat-AI/zetakit/connectserver"
+	"github.com/ZetaMat-AI/zetakit/connectvalidate"
+	"github.com/ZetaMat-AI/zetakit/httpjson"
+	"github.com/ZetaMat-AI/zetakit/i18n"
 	"github.com/ZetaMat-AI/zetakit/logging"
 	"github.com/ZetaMat-AI/zetakit/registry"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/fx"
 
 	"{{.Module}}/internal/clients"
-	"{{.Module}}/internal/platform/auth"
 	"{{.Module}}/internal/platform/config"
 	"{{.Module}}/internal/platform/discovery"
 )
@@ -42,18 +46,39 @@ func Only(service fx.Option, clientsNeeded clients.Bindings, rules auth.Rules) A
 
 type serverOptions struct {
 	fx.In
-	Guard   *auth.Guard
-	Rules   auth.Rules
+	Translator i18n.Translator `optional:"true"`
+	Message connectvalidate.MessageFunc `optional:"true"`
+	Guard *auth.Guard
+	Rules auth.Rules
+
 	Logger  *slog.Logger
 	Observe []connect.ServerInterceptor `group:"server_interceptors"`
 	Routes  []connect.ServerInterceptor `group:"route_interceptors"`
 }
 
 func newConnectServer(p serverOptions) *connect.Server {
-	chain := append([]connect.ServerInterceptor{diagnostics(p.Logger), connecterr.Interceptor()}, p.Observe...)
-	chain = append(chain, p.Guard.Interceptor(p.Rules))
+	chain := []connect.ServerInterceptor{
+		connectserver.Diagnostics(p.Logger),
+		connecterr.Interceptor(connecterr.WithTranslator(p.Translator)),
+	}
+	chain = append(chain, p.Observe...)
+	chain = append(chain,
+		p.Guard.Interceptor(p.Rules),
+		connectvalidate.Interceptor(connectvalidate.WithMessage(p.Message), connectvalidate.WithTranslator(p.Translator)),
+	)
 	chain = append(chain, p.Routes...)
 	return connect.NewServer(chain...)
+}
+
+type routerOptions struct {
+	fx.In
+	Translator i18n.Translator `optional:"true"`
+}
+
+func newRouter(p routerOptions) *echo.Echo {
+	var cfg echo.Config
+	httpjson.ConfigureEcho(&cfg, "common.success", "成功", nil, httpjson.WithChallenge("Bearer"), httpjson.WithTranslator(p.Translator))
+	return echo.NewWithConfig(cfg)
 }
 
 // Run validates or starts the same dependency graph.
@@ -88,11 +113,11 @@ func Run(name string, assemble Assemble) {
 	opts := fx.Options(
 		fx.Supply(cfg, settings, logger),
 		fx.Invoke(registerCenter),
-		guard, Extensions(cfg),
+		guard, translations(cfg), Extensions(cfg),
 		fx.Provide(
 			fx.Annotate(newDirectory, fx.As(fx.Self()), fx.As(new(registry.Discovery))),
 			newConnectServer,
-			func() *echo.Echo { return echo.New() },
+			newRouter,
 		),
 		module,
 		fx.Invoke(registerServer),

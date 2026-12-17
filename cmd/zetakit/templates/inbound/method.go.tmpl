@@ -4,16 +4,12 @@ import (
     "context"
 
     "github.com/ZetaMat-AI/zetakit/apperr"
-    "github.com/ZetaMat-AI/zetakit/identity"
 
     "{{.Module}}/internal/modules/{{.Target}}/ports/inbound"
 )
 
 // {{.Name}} handles the {{.Name}} use case.
 func (s *Service) {{.Name}}(ctx context.Context, in inbound.{{.Name}}Input) {{if .Out}}(inbound.{{.Name}}Output, error){{else}}error{{end}} {
-    if err := identity.Require(ctx, s.policies.{{.Name}}); err != nil {
-        return {{if .Out}}inbound.{{.Name}}Output{}, {{end}}err
-    }
     // TODO: Implement the business rules. This file is created only once.
     return {{if .Out}}inbound.{{.Name}}Output{}, {{end}}apperr.New(apperr.FailedPrecondition, "use case not implemented")
 }

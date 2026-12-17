@@ -8,7 +8,7 @@
 
 `zetakit init` 创建空 Server 和纯远程 Gateway，配置 Echo、Connect、Fx、Buf 和检查工具。`zetakit add module order` 创建订单模块、独立服务和客户端，并把模块注册到 Server 和 Gateway。添加模块或客户端前可加 `--dry-run` 预览文件变化。
 
-一次本地查询依次经过 Connect Handler、`inbound.Queries`、`query.Service` 和 `outbound.Reader`，最后由内存仓储执行。写入走 `inbound.Commands`、`command.Service` 和 `outbound.Writer`。Fx 将同一个仓储实例绑定到两个出站端口，读写共享数据。
+一次本地查询依次经过 Connect 服务端拦截器、Handler、`inbound.Queries`、`query.Service` 和 `outbound.Reader`，最后由内存仓储执行。写入走 `inbound.Commands`、`command.Service` 和 `outbound.Writer`。Fx 将同一个仓储实例绑定到两个出站端口，读写共享数据。
 
 | 位置 | 如何修改 |
 | --- | --- |
@@ -25,7 +25,9 @@
 
 ### 1. 声明契约
 
-编辑 `api/proto/order/v1/order.proto`。新模块已导入 [zetakit/v1/options.proto](../cmd/zetakit/templates/project/api/proto/zetakit/v1/options.proto.tmpl)。把下面的方法加到 `service OrderService` 内。
+`zetakit init` 会按 `buf.lock` 导出第三方 Proto，`make generate` 会先同步这些文件。克隆仓库后可单独运行 `make proto-deps`，无需生成业务代码。若 IDEA 或 GoLand 仍提示找不到 `buf/validate/validate.proto`，在 Protocol Buffers 设置中将当前项目的 `api/proto` 和 `api/third_party` 分别设为导入根目录。打开多个工程时只配置当前项目的两条路径。
+
+编辑 `api/proto/order/v1/order.proto`。新模块已导入 [zetakit/v1/options.proto](../api/proto/zetakit/v1/options.proto)。把下面的方法加到 `service OrderService` 内。
 
 ```proto
 rpc Exists(ExistsRequest) returns (ExistsResponse) {
@@ -60,14 +62,11 @@ Buf 检查契约并更新 `gen/go`，随后 ZetaKit 更新入站 DTO、小接口
 
 ### 3. 实现查询
 
-打开 `internal/modules/order/application/query/exists.go`，在 import 中加上标准库 `"strings"`。用以下方法替换生成的骨架，保留方法权限检查。
+打开 `internal/modules/order/application/query/exists.go`，在 import 中加上标准库 `"strings"`。用以下方法替换生成的骨架。方法权限由 Connect 服务端拦截器检查。
 
 ```go
 // Exists reports whether an order with the given ID exists.
 func (s *Service) Exists(ctx context.Context, in inbound.ExistsInput) (inbound.ExistsOutput, error) {
-    if err := identity.Require(ctx, s.policies.Exists); err != nil {
-        return inbound.ExistsOutput{}, err
-    }
     if strings.TrimSpace(in.ID) == "" {
         return inbound.ExistsOutput{}, apperr.New(apperr.InvalidArgument, "id is required")
     }
@@ -106,13 +105,42 @@ curl -fsS "$base/Exists" -H 'Content-Type: application/json' -d '{"id":"001"}'
 - 用例文件只在缺失时创建。改名、删除、改变签名或切换读写侧后，手动迁移相关实现、调用方和测试。不要直接修改带生成标记的文件。
 - 已有手写服务迁移前先备份定制逻辑，再用 `zetakit generate --dry-run` 检查冲突。生成器拒绝覆盖手改的受管文件。
 
+## 从 Proto 校验请求
+
+`zetakit init` 生成 Buf 依赖声明、`buf.lock` 和校验拦截器。`zetakit add module order` 给 `Put` 的 `id`、`name` 以及 `Get` 的 `id` 加上非空白规则。用 `make generate` 更新已有契约。字段和跨字段规则写法见[模板指南](../cmd/zetakit/templates/project/.agent/proto.md.tmpl#请求参数校验)，字段错误与翻译示例见[组件指南](components.md#请求参数校验)。
+
+升级已有项目时先审查 `zetakit upgrade` 的补丁。确认使用包含 `connectvalidate` 的 ZetaKit 源码，将 `buf.build/bufbuild/protovalidate` 合并进 `buf.yaml` 的 `deps` 并运行 `buf dep update`。保留项目的其他依赖。在方法授权与路由转发之间挂载校验拦截器，给已有请求显式补充规则，运行 `go mod tidy`、`make generate`、`make doctor`。
+
 ## 启用认证与授权
 
-初始配置 `auth.enabled: false` 仅用于本地开发。这个开关会影响整个进程的入口检查和生成的用例策略。
+使用 [Gnosys JWT 认证器](../contrib/gnosys/README.md) 时，直接将 `gnosys.NewRS256` 或 `gnosys.NewHMAC` 返回的 `auth.Authenticator` 注入 Fx，复用脚手架已有的拦截器。
 
-1. 在 `internal/bootstrap/extensions.go` 通过 `fx.Provide` 注入 `auth.Authenticator`。认证器验证凭证，加载当前授权，通过 `identity.New(subject, codes...).WithAudience(audience)` 绑定可信身份和端别。
+初始配置 `auth.enabled: false` 仅用于本地开发。关闭后，同一进程中通过 `auth.Guard` 保护的 RPC 和普通 HTTP 路由都跳过检查。
+
+1. 在 `internal/bootstrap/extensions.go` 导入 `github.com/ZetaMat-AI/zetakit/auth`，通过 `fx.Provide` 注入 `auth.Authenticator`。认证器验证凭证，加载当前授权，通过 `identity.New(subject, codes...).WithAudience(audience)` 绑定可信身份和端别。
 2. 在实际接收请求的入口配置中开启 `auth.enabled`，执行 `make fx-all`。普通 Echo 业务路由显式绑定 `guard.HTTP(policy)`。
-3. 在用例中保留 `identity.Require`，并校验租户、资源归属和数据范围。验证匿名、错误端别、权限不足和成功请求。认证和权限注解不会自动注册 IAM 权限或生成数据过滤条件。
+3. 用例只校验租户、资源归属和数据范围。验证匿名、错误端别、权限不足和成功请求。认证和权限注解不会自动注册 IAM 权限或生成数据过滤条件。
+
+### RPC 入口授权
+
+Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。
+
+`make generate` 更新 `application/permission/permission.go` 中的策略、`adapters/inbound/permission.go` 中的 Procedure 映射和 Fx 装配。脚手架在 `internal/bootstrap/module.go` 装配 [ZetaKit 中间件](components.md#connect-与-echo-鉴权)。请求日志在最外层记录最终状态，鉴权在转发之前执行。
+
+```go
+chain := []connect.ServerInterceptor{
+    connectserver.Diagnostics(p.Logger),
+    connecterr.Interceptor(),
+}
+chain = append(chain, p.Observe...)
+chain = append(chain, p.Guard.Interceptor(p.Rules))
+chain = append(chain, p.Routes...)
+return connect.NewServer(chain...)
+```
+
+启用认证后，缺少有效策略的 RPC 默认拒绝。进程内调用要保留原请求的 ctx。跨进程调用需要目标服务可验证的身份，默认不透传用户令牌。
+
+旧项目先审阅 `zetakit upgrade` 的补丁。先确认所用 ZetaKit 已包含 `auth` 和 `connectserver.Diagnostics`。将自定义认证器、Fx 装配与测试中的 `internal/platform/auth` 导入切换到 `github.com/ZetaMat-AI/zetakit/auth`。合并手改逻辑，核对直接调用用例的入口已显式授权，再应用补丁并运行 `make generate`。手写业务方法保留租户和资源归属校验。
 
 ### 方法权限与服务授权
 
@@ -177,8 +205,8 @@ make generate
 生成器完成依赖注册，何时查询库存由订单用例决定。只需要读取时，在 `internal/modules/order/application/query/service.go` 中给 `Service` 增加字段 `inventory outbound.InventoryGetter`，然后修改构造函数。
 
 ```go
-func New(reader outbound.Reader, policies permission.Policies, inventory outbound.InventoryGetter) *Service {
-    return &Service{reader: reader, policies: policies, inventory: inventory}
+func New(reader outbound.Reader, inventory outbound.InventoryGetter) *Service {
+    return &Service{reader: reader, inventory: inventory}
 }
 ```
 
@@ -220,6 +248,27 @@ Server 默认使用 8080，Gateway 使用 8081。独立服务从 9001 起按创�
 | [模块 AGENTS.md](../cmd/zetakit/templates/inbound/AGENTS.md.tmpl) | `add module` 创建，`make generate` 按 Proto 同步 RPC、用例文件、端别和授权条件 |
 | `.agent/modules/order.md` | 由团队补充数据来源、业务规则和验收方法，重新生成时保留手写内容 |
 
+## 项目清单与锁文件
+
+将 `zetakit.yaml` 和 `zetakit.lock` 一起提交。查看模块端口和调用关系时，只需读 `zetakit.yaml`。例如执行 `zetakit add client inventory --to order` 后，库存服务会出现在订单模块的 `clients` 中。
+
+```yaml
+version: 2
+modules:
+  order:
+    port: 9001
+    clients:
+      - inventory
+  inventory:
+    port: 9002
+```
+
+用 `zetakit add module` 和 `zetakit add client` 同步创建代码、装配和运行配置。已生成服务的监听地址和下游地址由 `configs/` 控制。CLI 从 `go.mod` 中指向本地目录的 `replace github.com/ZetaMat-AI/zetakit` 识别本地开发模式，无需配置 `local`。
+
+`zetakit.lock` 保存 `template_version` 和 `baseline`。CLI 用基线哈希识别手改文件，生成和升级时据此保护已有实现。不要编辑或忽略锁文件。丢失时请从版本控制恢复。
+
+旧版 v2 单文件项目先用 `zetakit generate --dry-run` 查看变化，再运行 `zetakit generate`。CLI 沿用原有文件哈希。旧项目自带的 Dagger 检查也需要识别新格式，可通过下方升级补丁同步。v1 项目先走升级流程。
+
 ## 检查与升级
 
 | 命令 | 用途 |
@@ -230,7 +279,7 @@ Server 默认使用 8080，Gateway 使用 8081。独立服务从 9001 起按创�
 | `make doctor` | 校验工具、生成物、模块依赖与各入口装配。只在可信项目中运行 |
 | `dagger check` | 使用 Docker 和 Dagger 在容器内检查架构和 Fx |
 
-将 `zetakit.yaml` 纳入版本控制。它记录模板版本、模块、客户端关系和文件基线。项目自带架构检查与 Fx 检查源码，规则可独立维护。Go 检查规则在 `.golangci.yml` 中，Makefile 固定了 golangci-lint 的版本。更多命令见[生成项目的 README 模板](../cmd/zetakit/templates/project/README.md.tmpl)。
+项目自带架构检查与 Fx 检查源码，规则可独立维护。Go 检查规则在 `.golangci.yml` 中，Makefile 固定了 golangci-lint 的版本。更多命令见[生成项目的 README 模板](../cmd/zetakit/templates/project/README.md.tmpl)。
 
 新项目的 `.gitignore` 默认忽略 `*_test.go`、测试二进制和覆盖率报告。已有 `.gitignore` 会保留。新克隆的项目可用 `make generate` 恢复注解模块的权限测试，其他本地测试不会随 Git 同步。没有测试文件时，检查通过不代表业务行为已经验证。
 

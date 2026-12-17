@@ -20,43 +20,40 @@ var ErrUserNotFound = apperr.New(
 
 ### 统一 JSON 响应
 
-[httpjson](../httpjson/echo.go) 将成功和失败响应一起接入 Echo。项目提供成功码、成功文案和错误映射。已有的 `Result[T]` 会原样输出，`data` 为 nil 时保留 `null`。
+[httpjson](../httpjson/echo.go) 统一处理普通 Echo 路由的 JSON 成功响应和返回的错误。脚手架已在 `internal/bootstrap/module.go` 的 `newRouter` 中完成注册。已有项目在创建路由器前配置一次即可。
 
 ```go
 var cfg echo.Config
-httpjson.ConfigureEcho(&cfg, "OK", "成功", func(_ *echo.Context, err error) httpjson.Failure {
-    if errors.Is(err, ErrUserNotFound) {
-        return httpjson.NewFailure(http.StatusOK, userNotFound, "用户不存在")
-    }
-    if status := echo.StatusCode(err); status >= 400 && status < 500 {
-        return httpjson.NewFailure(status, "REQUEST_ERROR", "请求错误")
-    }
-    return httpjson.NewFailure(http.StatusInternalServerError, "INTERNAL", "服务异常")
-})
+httpjson.ConfigureEcho(&cfg, "common.success", "成功", nil, httpjson.WithChallenge("Bearer"))
 router := echo.NewWithConfig(cfg)
+
 router.GET("/users", func(c *echo.Context) error {
+    if c.QueryParam("name") == "" {
+        return apperr.New(apperr.InvalidArgument, "请输入姓名",
+            apperr.WithCode("NAME_REQUIRED"),
+            apperr.WithDetail(map[string]string{"field": "name", "reason": "required"}),
+        )
+    }
     return c.JSON(http.StatusOK, []string{"alice"})
 })
 ```
 
-上例返回 `{"code":"OK","msg":"成功","data":["alice"]}`。失败时直接 `return err`，映射函数负责生成公开错误。也可独立使用 `httpjson.New("OK", "成功", data)` 构造带类型的响应。预编码的 JSON、文件和原生 RPC 不经过 Echo 的 JSON 序列化器。
+`GET /users?name=alice` 返回 HTTP 200。未设置详情时省略 `detail`。
 
-### 仅转换 HTTP 错误
-
-需要保留原始成功响应时，导入 `github.com/ZetaMat-AI/zetakit/httperr`，在创建路由器时注册一次。它和 `httpjson.ConfigureEcho` 分别设置 `HTTPErrorHandler`，同一路由器选一种。
-
-```go
-router := echo.NewWithConfig(echo.Config{
-    HTTPErrorHandler: httperr.EchoHandler(httperr.WithChallenge("Bearer")),
-})
-router.GET("/users/99", func(*echo.Context) error {
-    return ErrUserNotFound
-})
+```json
+{"code":"common.success","msg":"成功","data":["alice"]}
 ```
 
-访问 `GET /users/99` 会收到 HTTP 404 和 `{"code":"USER_NOT_FOUND","message":"user not found"}`。业务码和消息都会公开，请使用固定值。未指定业务码时使用错误类别。内部或未知错误统一返回 HTTP 500 和 `{"code":"internal","message":"internal error"}`。
+`GET /users` 返回 HTTP 400。失败保留 `data: null`，公开的结构化信息放在 `detail`。
 
-`httperr.EchoHandler()` 默认不设置认证头。上例的 `WithChallenge("Bearer")` 会在应用返回 `apperr.Unauthenticated` 时设置 `WWW-Authenticate: Bearer`。Echo 原生路由错误仍由 Echo 处理。
+```json
+{"code":"NAME_REQUIRED","msg":"请输入姓名","data":null,"detail":{"field":"name","reason":"required"}}
+```
+
+- 默认映射保留应用错误的 HTTP 状态和业务码，缺少业务码时使用错误类别。原生路由错误使用 `http_404`、`http_405` 等状态码和标准文案。未知错误与 `apperr.Internal` 返回 HTTP 500 和 `{"code":"internal","msg":"internal error","data":null}`。
+- `WithChallenge("Bearer")` 为 401 添加 `WWW-Authenticate: Bearer`。只需要错误处理器时可单独注册 `httpjson.EchoHandler(httpjson.WithChallenge("Bearer"))`。旧版独立的 HTTP 错误包已合并到 `httpjson`。
+- 项目自定义错误映射时，将第四个参数换成 `func(*echo.Context, error) httpjson.Failure`。可用 `httpjson.NewFailure(status, code, msg).WithDetail(detail)` 显式返回公开详情。仅传入可序列化的公开数据，禁止传入原始错误、请求内容和凭据。
+- 已有的 `httpjson.Result[T]` 和直接返回的 `httpjson.Failure` 不会重复包装。文件、探针、预编码 JSON 和 Connect 原生响应保持原有格式。Connect 的字段校验错误仍使用 `details` 和 `google.rpc.BadRequest`。
 
 ### Connect 和 gRPC
 
@@ -71,10 +68,74 @@ var mapper = connecterr.NewMapper("directory.example", map[string]apperr.Kind{
 服务端注册一次[错误拦截器](../connecterr/interceptor.go)，Handler 直接返回应用错误。只需要协议状态时用 `connecterr.Interceptor()`，需要业务码时用 `mapper.Interceptor()`。二选一，Handler 无需再调用 `ToConnect`。有诊断和鉴权时按下列顺序注册，诊断层才能记录鉴权失败等错误的最终协议状态。
 
 ```go
-server := connect.NewServer(diagnostics, mapper.Interceptor(), authorize)
+server := connect.NewServer(connectserver.Diagnostics(logger), mapper.Interceptor(), guard.Interceptor(rules))
 ```
 
 客户端用 `apperr.IsCode(mapper.FromConnect(err), userNotFound)` 判断。业务码通过 `google.rpc.ErrorInfo.reason` 传输，需匹配 `^[A-Z][A-Z0-9_]{1,61}[A-Z0-9]$`。域名、业务码与状态必须匹配。未注册、无效或重复的详情会被忽略，客户端使用本地固定文案。
+
+## 请求参数校验
+
+[connectvalidate](../connectvalidate/interceptor.go) 使用 Protovalidate 逐条检查入站消息。[connecterr](../connecterr/validation.go) 将本地校验失败转换为 `InvalidArgument`，使用标准 `google.rpc.BadRequest` 描述字段。业务错误和远端返回的任意详情不会自动成为对外字段错误。
+
+```go
+server := connect.NewServer(
+    connecterr.Interceptor(),
+    guard.Interceptor(rules),
+    connectvalidate.Interceptor(),
+)
+```
+
+Go 客户端使用 `connecterr.FieldViolations(err)` 获取 `Field`、`Reason` 和 `Description`。返回最多 16 项，保留列表下标，省略 map 键。规则 ID 的点号和连字符转成下划线并转为大写。无法作为 `BadRequest` 原因码的 ID 回退到 `INVALID_VALUE`。消息级规则的 `Field` 为空。客户端可直接按方法、字段和规则码翻译，使用 `Description` 兜底。
+
+## 中英文响应
+
+脚手架默认关闭翻译。在需要的进程配置中启用，Fx 会加载 `internal/bootstrap/locales/*.yaml` 并共享一个只读词库。修改内嵌文件后重新编译。
+
+```yaml
+i18n:
+  enabled: true
+  default_language: zh-CN
+```
+
+`zh-CN.yaml` 的每个键对应一条公开消息。英文使用相同键写入 `en-US.yaml`。
+
+```yaml
+common.success: 成功
+invalid_argument: 请求参数错误
+order.name.required: 订单名称不能为空
+order.v1.OrderService.Put.name.STRING_NOT_BLANK: 订单名称不能为空
+validation.STRING_MAX_LEN: "长度不能超过 {{.max}} 个字符"
+```
+
+普通 Echo 路由校验失败时直接返回应用错误。顶层按业务码翻译，未设置业务码时按错误类别翻译。动态参数用 `apperr.WithParams`，只传可公开的值。多字段错误可传入 `[]apperr.FieldViolation`，字段的 `Key` 和 `Params` 仅参与翻译。
+
+```go
+return apperr.New(apperr.InvalidArgument, "invalid request",
+    apperr.WithDetail([]apperr.FieldViolation{
+        {Field: "name", Reason: "STRING_NOT_BLANK", Msg: "name is required", Key: "order.name.required"},
+    }),
+)
+```
+
+Connect 保留原生状态码和 `google.rpc.BadRequest`。顶层按应用码或类别翻译。字段依次查询 `包.服务.方法.字段.原因`、`包.服务.字段.原因`、`validation.原因`，消息级规则省略字段。字符串长度限制从规则读取 `max` 或 `min`，不会将请求值传给模板。自定义的 `connectvalidate.MessageFunc` 优先，返回空字符串时继续查词库。
+
+直接使用 [i18n](../i18n/catalog.go) 时，在包级声明 `//go:embed locales/*.yaml` 和 `var files embed.FS`。下面的装配由脚手架自动完成。
+
+```go
+catalog, err := i18n.New(files, i18n.WithDirectory("locales"), i18n.WithDefaultLanguage("zh-CN"))
+if err != nil {
+    return err
+}
+var cfg echo.Config
+httpjson.ConfigureEcho(&cfg, "common.success", "成功", nil, httpjson.WithTranslator(catalog))
+server := connect.NewServer(
+    connecterr.Interceptor(connecterr.WithTranslator(catalog)),
+    guard.Interceptor(rules),
+    connectvalidate.Interceptor(connectvalidate.WithTranslator(catalog)),
+)
+```
+
+`Accept-Language` 支持权重，例如 `en-US, zh-CN;q=0.7`。无法匹配时使用默认语言。缺少键或模板参数时先尝试默认语言，再回退到安全文案。默认语言文件缺失或模板语法错误会阻止词库初始化。独立使用时可通过 `i18n.WithAcceptLanguage(ctx, header)` 写入语言偏好，也可以实现并发安全的 `i18n.Translator`。
 
 ## 在本地项目中使用
 
@@ -210,4 +271,41 @@ err := identity.Require(ctx, policy)
 
 没有主体时，受保护的操作返回 `identity.ErrUnauthenticated`。主体缺少权限时返回 `identity.ErrForbidden`。空组合和包含无效条件的组合都拒绝访问。
 
-脚手架项目可在 [Proto 中声明多端权限](scaffold.md#方法权限与服务授权)，由生成器同步入口和用例策略。
+脚手架项目可在 [Proto 中声明多端权限](scaffold.md#方法权限与服务授权)，由生成器同步方法策略与 Procedure 映射。
+
+## Connect 与 Echo 鉴权
+
+使用 Java `gnosys-security-core` 的项目可直接注入 [Gnosys JWT 认证器](../contrib/gnosys/README.md)，支持 HMAC 访问令牌和 RS256 内部令牌。
+
+脚手架已装配 [auth](../auth/guard.go) 和 [connectserver.Diagnostics](../connectserver/diagnostics.go)。业务项目只需实现 `auth.Authenticator`，在 Fx 注册后启用 `auth.enabled`。例如项目已有一个 `NewVerifier` 构造函数，返回实现该接口的具体类型，可以在 `Extensions` 返回以下选项。
+
+```go
+return fx.Provide(fx.Annotate(NewVerifier, fx.As(new(auth.Authenticator))))
+```
+
+认证器实现 `Authenticate(context.Context, string) (identity.Principal, error)`。传入的是去掉 Bearer 前缀的令牌。认证器验证令牌、查询当前权限并绑定可信端别。无效凭证返回 `identity.ErrUnauthenticated`，认证服务故障保留原始错误供内部诊断。资源归属和租户范围由用例校验。
+
+已有服务也可以直接接入。下面的 `verifier` 由项目提供，`pb` 是生成的 Connect 包，`download` 是普通 Echo Handler。
+
+```go
+guard, err := auth.New(verifier)
+if err != nil {
+    return err
+}
+
+read := identity.Has("document:read")
+rules := auth.Rules{pb.DocumentServiceGetProcedure: read}
+server := connect.NewServer(
+    connectserver.Diagnostics(logger),
+    connecterr.Interceptor(),
+    guard.Interceptor(rules),
+)
+pb.RegisterDocumentServiceHandler(server, handler)
+connectserver.MountEcho(router, server)
+router.GET("/documents/:id/download", download, guard.HTTP(read))
+```
+
+- 拦截器在注册时复制策略表。缺失映射默认拒绝。需要公开的方法显式绑定 `identity.Public()`。公开方法可以省略凭证，携带无效凭证的外部请求仍会被拒绝。
+- Connect JSON、gRPC、gRPC-Web 和进程内 Connect 客户端共享同一条链路。在普通 Echo 路由单独使用 `guard.HTTP`，避免对 RPC 重复鉴权。
+- 每个 RPC 使用新的 `X-Request-ID`。用 `logging.New` 或 `logging.Filter` 创建日志器，将响应头中的 ID 与 `request.completed` 日志关联。
+- 进程内调用可复用已验证的上下文身份。直接调用 Go 接口不会触发拦截器，消息消费者和定时任务须在各自入口授权。

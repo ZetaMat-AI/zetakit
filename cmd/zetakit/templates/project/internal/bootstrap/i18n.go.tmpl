@@ -1,0 +1,22 @@
+package bootstrap
+
+import (
+	"embed"
+
+	"github.com/ZetaMat-AI/zetakit/i18n"
+	"go.uber.org/fx"
+
+	"{{.Module}}/internal/platform/config"
+)
+
+//go:embed locales/*.yaml
+var locales embed.FS
+
+func translations(cfg config.Config) fx.Option {
+	if !cfg.I18n.Enabled {
+		return fx.Options()
+	}
+	return fx.Provide(func() (i18n.Translator, error) {
+		return i18n.New(locales, i18n.WithDirectory("locales"), i18n.WithDefaultLanguage(cfg.I18n.DefaultLanguage))
+	})
+}

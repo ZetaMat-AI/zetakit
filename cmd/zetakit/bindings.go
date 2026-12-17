@@ -10,7 +10,8 @@ import (
 )
 
 type update struct {
-	path          string
+	path string
+	// A nil after retires a managed file. A nil before restores it during rollback.
 	before, after []byte
 }
 
@@ -104,6 +105,9 @@ func applyUpdates(root *os.Root, updates []update) error {
 }
 
 func replace(root *os.Root, path string, before, after []byte) error {
+	if before == nil {
+		return writeNew(root.Name(), fileset{path: after}, nil)
+	}
 	info, err := root.Lstat(path)
 	if err != nil {
 		return err
@@ -117,6 +121,9 @@ func replace(root *os.Root, path string, before, after []byte) error {
 	}
 	if !bytes.Equal(data, before) {
 		return fmt.Errorf("%s changed during generation", path)
+	}
+	if after == nil {
+		return root.Remove(path)
 	}
 	tmp := path + ".zetakit.tmp"
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())

@@ -24,6 +24,7 @@ go run ./cmd/server
 | 独立服务 | `make run SERVICE=order` | `just run order` |
 | 校验指定入口 | `make fx SERVICE=gateway` | `just fx gateway` |
 | 添加下游 | `make add-client NAME=inventory TO=order` | `just add-client inventory order` |
+| 同步 IDE 的 Proto 依赖 | `make proto-deps` | `just proto-deps` |
 | 重新生成契约 | `make generate` | `just generate` |
 | 代码规范与静态检查 | `make lint` | `just lint` |
 | 本模块检查 | `make check` | `just check` |
@@ -227,8 +228,12 @@ rpc Delete(DeleteRequest) returns (DeleteResponse) {
 
 1. 用 `QUERY` 声明只读方法，用 `COMMAND` 声明有写入或外部副作用的方法。
 2. 执行 `make generate`。检查 `ports/inbound` 中的 Go 输入、输出、小接口和组合接口。空响应在用例中只返回 `error`。Connect Handler、权限策略、方法映射和 `internal/bootstrap/<模块>/inbound.gen.go` 会同步更新。
-3. 打开 `internal/modules/<模块>/application/query/get_detail.go`，保留授权检查，实现查询。写方法在 `application/command`。新骨架在实现前返回 `FailedPrecondition`。仓储、领域规则、事务、资源级授权和业务测试由开发者维护。新依赖在 `service.go` 和 `internal/bootstrap/<模块>/module.go` 装配。
+3. 打开 `internal/modules/<模块>/application/query/get_detail.go`，实现查询和数据范围检查。写方法在 `application/command`。新骨架在实现前返回 `FailedPrecondition`。仓储、领域规则、事务、资源级授权和业务测试由开发者维护。新依赖在 `service.go` 和 `internal/bootstrap/<模块>/module.go` 装配。
 4. 运行 `make check` 和 `make doctor`。有 `Code generated` 标记的文件禁止手改。用例文件只在缺失时创建，变更签名、改名、删除方法或切换读写侧后，需自行迁移旧实现与测试。
+
+`zetakit init` 会按 `buf.lock` 导出第三方 Proto，`make generate` 会先同步这些文件。克隆仓库后可单独运行 `make proto-deps`，无需生成业务代码。若 IDEA 或 GoLand 仍提示找不到 `buf/validate/validate.proto`，在 Protocol Buffers 设置中将当前项目的 `api/proto` 和 `api/third_party` 分别设为导入根目录。打开多个工程时只配置当前项目的两条路径。
+
+Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。
 
 未使用注解的已有服务保持手写模式。整个服务启用注解后，生成器只支持同模块 v1 下的顶层扁平标量消息和一元 RPC。流式方法、嵌套消息、枚举、列表、映射、oneof 和显式 optional 会报错。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
 
@@ -265,7 +270,27 @@ clients:
 - Server 复用 `modules` 提供的客户端。仅调用而不公开的远程目标放入 `clients`。同一目标不可重复配置。
 - Gateway 只接受远程 `modules`。
 
+## 请求参数校验
+
+[Proto 校验指南](.agent/proto.md#请求参数校验) 展示字段规则与跨字段 CEL。运行 `make generate` 后，Connect、gRPC 和 gRPC-Web 共用校验拦截器。`buf.lock` 固定 Proto 依赖，应和 `buf.yaml` 一起提交。
+
+Go 客户端通过 `connecterr.FieldViolations(err)` 读取字段错误。如需定制校验消息，可在 `internal/bootstrap/extensions.go` 用 Fx 提供 `connectvalidate.MessageFunc`，返回空字符串时继续查找语言包。
+
+### 中英文响应
+
+在需要的入口 YAML 中设置下列选项。新脚手架默认关闭，关闭时使用原有公开文案。
+
+```yaml
+i18n:
+  enabled: true
+  default_language: zh-CN
+```
+
+[Fx 装配](internal/bootstrap/i18n.go) 在启动时加载[内嵌语言包](internal/bootstrap/locales)，修改后重新编译。普通 HTTP 用业务码查找 `msg`。Connect 顶层错误使用业务码或错误类别，字段详情按方法、服务和通用规则查找，保留原生协议。请求可传 `Accept-Language: en-US`。未匹配的语言使用默认语言，缺少译文时保留安全文案。
+
 ## 认证和观测
+
+ZetaKit 的 `connectserver.Diagnostics` 生成请求 ID 并记录最终协议状态，`auth.Guard` 统一处理 Connect 和 Echo 鉴权。认证接口从 `github.com/ZetaMat-AI/zetakit/auth` 导入。
 
 默认 `auth.enabled: false`，仅供回环开发。先在 [Extensions](internal/bootstrap/extensions.go) 用 `fx.Provide` 注入返回 `auth.Authenticator` 的构造函数，再逐个入口启用认证并执行 `make fx-all`。缺少验证器时启动失败。普通 HTTP 业务路由显式绑定 `guard.HTTP(policy)`。
 
@@ -286,7 +311,11 @@ zetakit upgrade
 
 `make check` 直接运行项目自己的 [架构](dagger/architecture/main.go) 和 [Fx](dagger/fx/main.go) 检查。自动扫描 cmd 入口和同名 YAML 变体。容器检查需要 Docker 和 Dagger。规则保存在项目中，可以独立维护。
 
-提交 `zetakit.yaml` 以记录模板版本、模块、客户端和文件基线。不要写入运行凭据。`doctor` 会执行项目检查程序，校验工具、配置、生成物及依赖图。仅在受信项目中运行。新增模块和客户端都支持 `--dry-run`。
+将 `zetakit.yaml` 和 `zetakit.lock` 一起提交。`zetakit.yaml` 按模块记录端口和下游客户端，`zetakit.lock` 由 CLI 维护模板版本和文件哈希。请勿手改锁文件。CLI 从 `go.mod` 的本地 `replace` 识别开发模式。
+
+旧版 v2 单文件项目可以先运行 `zetakit generate --dry-run` 预览，再执行 `zetakit generate` 拆分清单。拆分后若锁文件丢失，从版本控制恢复。运行凭据不要写进这两个文件。
+
+`doctor` 会执行项目检查程序，校验工具、配置、生成物及依赖图。仅在受信项目中运行。新增模块和客户端都支持 `--dry-run`。
 
 `upgrade` 仅创建 `zetakit-upgrade.patch` 和 `zetakit-migration.md`。先阅读迁移说明，手工处理冲突。非空补丁可用 `git apply --check zetakit-upgrade.patch` 预检，审核后再手动执行 `git apply zetakit-upgrade.patch` 和 `make check`。无清单的旧项目先在独立目录生成对照项目，按原端口顺序还原模块及依赖，逐项迁移。不要直接覆盖原项目。
 
@@ -300,7 +329,7 @@ zetakit upgrade
 | `ports/inbound` | 在 `command.go`、`query.go` 定义小接口，分别组合为 `Commands`、`Queries` |
 | `ports/outbound` | 查询依赖 `Reader`，写入依赖 `Writer`，`Store` 组合这两个接口 |
 | `application/command`、`application/query` | 每个包一个 Service，方法按文件拆分，Fx 按服务注册 |
-| `application/permission` | 读写权限码、操作策略和五种身份的授权测试 |
+| `application/permission` | 读写权限码、操作策略和授权测试 |
 | `adapters/inbound/connect` | Connect 和 gRPC 入口、协议转换 |
 | `adapters/outbound/memory` | 并发安全的内存仓储 |
 

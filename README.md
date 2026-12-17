@@ -37,6 +37,8 @@ curl -fsS "$base/Get" -H 'Content-Type: application/json' -d '{"id":"001"}'
 
 ## 从 Proto 开始开发
 
+[注解定义](api/proto/zetakit/v1/options.proto) 随 CLI 内嵌到新项目。`zetakit init` 会按 `buf.lock` 导出第三方 Proto，`make generate` 会先同步这些文件。克隆仓库后可单独运行 `make proto-deps`，无需生成业务代码。若 IDEA 或 GoLand 仍提示找不到 `buf/validate/validate.proto`，在 Protocol Buffers 设置中将当前项目的 `api/proto` 和 `api/third_party` 分别设为导入根目录。打开多个工程时只配置当前项目的两条路径。
+
 打开 `api/proto/order/v1/order.proto`。下面的注解将 `Get` 声明为查询，启用认证后要求调用者拥有 `order:record:read` 权限。
 
 ```proto
@@ -48,7 +50,7 @@ rpc Get(GetRequest) returns (GetResponse) {
 }
 ```
 
-修改契约后执行 `make generate`。生成器负责协议转换、入站接口、权限映射和 Fx 装配。新用例只在文件缺失时创建，后续生成保留手写实现。
+修改契约后执行 `make generate`。生成器负责协议转换、入站接口、权限映射和 Fx 装配。启用认证后，Connect 的 `ServerInterceptor` 在 Handler 前统一校验方法权限。新用例只在文件缺失时创建，后续生成保留手写实现。
 
 | 要做什么 | 在生成项目中从哪里开始 |
 | --- | --- |
@@ -57,6 +59,8 @@ rpc Get(GetRequest) returns (GetResponse) {
 | 让订单调用库存 | 添加 `inventory` 模块，执行 `zetakit add client inventory --to order`。见[跨模块调用](docs/scaffold.md#跨模块调用) |
 | 将模块拆成独立服务 | 用 Server 组合本地和远程模块，或用 Gateway 转发到独立进程。见[部署方式](docs/scaffold.md#部署方式) |
 | 让 AI 定位修改点 | 先读项目 `AGENTS.md`，再读模块下按 RPC 生成的 `AGENTS.md`。团队维护的业务规则保存在 `.agent/modules/order.md` |
+
+生成项目将端口和依赖写入 `zetakit.yaml`，由 CLI 在 `zetakit.lock` 维护模板版本和文件哈希。请[将两份文件一起提交](docs/scaffold.md#项目清单与锁文件)。
 
 生成项目自带 Makefile 和 justfile。`make check` 执行静态检查、竞态测试、构建、架构和 Fx 校验。更多命令见[检查与升级](docs/scaffold.md#检查与升级)。
 
@@ -89,9 +93,9 @@ var ErrUserNotFound = apperr.New(
 
 | 场景 | 包 | 示例 |
 | --- | --- | --- |
-| Connect 客户端与服务端 | [connectclient](connectclient) · [connectserver](connectserver) · [connecterr](connecterr) | [一元与流式超时](docs/components.md#选择客户端) · [挂载到 Echo](docs/components.md#把-connect-服务挂载到-echo) |
-| HTTP 与应用错误 | [httpserver](httpserver) · [apperr](apperr) · [httpjson](httpjson) · [httperr](httperr) | [服务启停](docs/components.md#启停-http-服务) · [统一 JSON 响应](docs/components.md#统一-json-响应) |
-| 身份与授权 | [jwt](jwt) · [identity](identity) | [JWT 验签](docs/components.md#jwt-验签) · [组合权限](docs/components.md#组合权限) |
+| Connect 客户端与服务端 | [connectclient](connectclient) · [connectserver](connectserver) · [connecterr](connecterr) · [connectvalidate](connectvalidate) | [一元与流式超时](docs/components.md#选择客户端) · [挂载到 Echo](docs/components.md#把-connect-服务挂载到-echo) · [参数校验与翻译](docs/components.md#请求参数校验) |
+| HTTP 与应用错误 | [httpserver](httpserver) · [apperr](apperr) · [httpjson](httpjson) · [i18n](i18n) | [服务启停](docs/components.md#启停-http-服务) · [统一 JSON 响应](docs/components.md#统一-json-响应) · [中英文响应](docs/components.md#中英文响应) |
+| 身份与授权 | [Gnosys JWT](contrib/gnosys) · [auth](auth) · [jwt](jwt) · [identity](identity) | [Connect 与 Echo 鉴权](docs/components.md#connect-与-echo-鉴权) · [JWT 验签](docs/components.md#jwt-验签) · [组合权限](docs/components.md#组合权限) |
 | 配置中心（开发版） | [configcenter](configcenter) · [Nacos](contrib/nacos) | [运行时配置、订阅和文件轮询](docs/configuration.md) |
 | 服务注册与发现（开发版） | [registry](registry) · [balancer](balancer) · [Nacos](contrib/nacos) | [Nacos、静态地址、DNS 与内存注册中心](docs/discovery.md) |
 | 日志与请求关联 | [logging](logging) · [requestid](requestid) | [请求 ID 与结构化日志](docs/components.md#请求-id-与日志) |

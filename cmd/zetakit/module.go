@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ZetaMat-AI/zetakit/api/proto"
 )
 
 const (
@@ -75,12 +77,22 @@ func addModule(dir, name string, dry bool) error {
 	if err != nil {
 		return err
 	}
-	if err := m.requireCurrent(); err != nil {
+	if err := m.requireCurrent(before); err != nil {
 		return err
 	}
 	p.Name, p.Title = name, title(name)
 	p.Annotated = true
-	p.Port = firstServicePort + len(p.Names)
+	used := make(map[int]bool, len(m.Modules))
+	for _, mod := range m.Modules {
+		used[mod.Port] = true
+	}
+	p.Port = firstServicePort
+	for used[p.Port] {
+		p.Port++
+	}
+	if p.Port > 65535 {
+		return errors.New("no service ports available")
+	}
 	updates, err := p.bindings(root)
 	if err != nil {
 		return err
@@ -92,7 +104,7 @@ func addModule(dir, name string, dry bool) error {
 	if err := generateProto(dir, root, p, files); err != nil {
 		return err
 	}
-	m.Modules[name] = p.Port
+	m.Modules[name] = moduleConfig{Port: p.Port}
 	updates, err = m.changes(before, files, updates)
 	if err != nil {
 		return err
@@ -114,19 +126,9 @@ func readProject(root *os.Root) (project, error) {
 	if err != nil {
 		return p, fmt.Errorf("expected a zetakit init project: %w", err)
 	}
-	mod, err := root.ReadFile("go.mod")
+	p, err = readModule(root)
 	if err != nil {
 		return p, err
-	}
-	for line := range strings.Lines(string(mod)) {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == "module" {
-			p.Module = fields[1]
-			break
-		}
-	}
-	if p.Module == "" {
-		return p, errors.New("missing module path in go.mod")
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), registry, data, parser.ImportsOnly)
 	if err != nil {
@@ -156,22 +158,30 @@ func generateProto(dir string, root *os.Root, p project, files fileset) error {
 	src := "api/proto/" + name + "/v1/" + name + ".proto"
 	options, err := root.ReadFile(optionsPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		options, err = p.execute("templates/project/" + optionsPath + ".tmpl")
+		options, err = schema.Options(p.Module), nil
 		files[optionsPath] = options
 	}
 	if err != nil {
 		return err
 	}
-	if err := writeNew(tmp, fileset{src: files[src], optionsPath: options}, nil); err != nil {
+	// Use the project's pinned Buf dependencies in the isolated input tree.
+	inputs := fileset{src: files[src], optionsPath: options}
+	for _, path := range []string{"buf.yaml", "buf.lock"} {
+		inputs[path], err = root.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read %s for Protovalidate (review zetakit upgrade): %w", path, err)
+		}
+	}
+	if err := writeNew(tmp, inputs, nil); err != nil {
 		return err
 	}
-	cmd := exec.Command("buf", "generate", filepath.Join(tmp, "api/proto"), "--template", "buf.gen.yaml", "--output", tmp)
+	cmd := exec.Command("buf", "generate", tmp, "--template", "buf.gen.yaml", "--output", tmp)
 	cmd.Dir, cmd.Stderr = dir, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("buf generate: %w", err)
 	}
 	p.Names = []string{name}
-	contracts, err := readServices(filepath.Join(tmp, "api/proto"), p, nil)
+	contracts, err := readServices(tmp, p, nil)
 	if err != nil {
 		return err
 	}

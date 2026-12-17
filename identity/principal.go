@@ -21,7 +21,12 @@ type Principal struct {
 	Subject string
 	// Audience is the application context verified by the authenticator.
 	Audience string
-	grants   set.Set[Code]
+	// AccountID, PersonaID and TenantID are optional verified identifiers.
+	// Empty values represent absent claims, never a default tenant.
+	AccountID string
+	PersonaID string
+	TenantID  string
+	grants    set.Set[Code]
 }
 
 // New copies the verified codes. Grants are exact and case-sensitive.

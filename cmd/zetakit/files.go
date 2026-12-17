@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/ZetaMat-AI/zetakit/api/proto"
 )
 
 //go:embed templates templates/project/.agent templates/project/.gitignore.tmpl templates/project/.golangci.yml.tmpl templates/module/.agent
@@ -45,6 +47,9 @@ func (p project) render(kind string) (fileset, error) {
 		files[name], err = p.execute(path)
 		return err
 	})
+	if err == nil && kind == "project" {
+		files[optionsPath] = schema.Options(p.Module)
+	}
 	if err == nil && kind == "module" {
 		files["internal/bootstrap/"+p.Name+"/clients.gen.go"], err = p.clientRegistry(nil)
 	}

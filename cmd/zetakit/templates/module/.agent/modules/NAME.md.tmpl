@@ -73,7 +73,7 @@ internal/modules/{{.Name}}/
 go test -v -count=1 ./internal/modules/{{.Name}}/application/permission
 ```
 
-[方法映射](../../internal/modules/{{.Name}}/adapters/inbound/permission.go) 将 RPC 常量绑定到策略。用例在访问存储前校验 `permission.For` 返回的有效策略。启用 `auth.enabled` 前先注册 [Authenticator](../runtime.md#扩展点)。新增 RPC 要同时验证方法映射和用例授权。参见[接入步骤](../development.md#权限如何接入)。
+[方法映射](../../internal/modules/{{.Name}}/adapters/inbound/permission.go) 将 RPC 常量绑定到策略。{{if .Annotated}}Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。{{else}}手写用例在访问存储前校验有效策略。{{end}}启用 `auth.enabled` 前先注册 [Authenticator](../runtime.md#扩展点)。新增 RPC 要验证方法映射、入口授权和数据范围。参见[接入步骤](../development.md#权限如何接入)。
 
 下游客户端由 [clients.gen.go](../../internal/bootstrap/{{.Name}}/clients.gen.go) 管理。用 `zetakit add client <目标模块> --to {{.Name}}` 声明依赖，契约变化后用 `make generate` 同步，再按[装配指南](../runtime.md#跨模块协作)接入用例。
 

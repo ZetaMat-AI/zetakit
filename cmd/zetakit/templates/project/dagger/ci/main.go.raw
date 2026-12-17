@@ -35,8 +35,8 @@ func (m *ProjectChecks) run(ctx context.Context, pkg string) error {
 	_, err := dag.Container().From("golang:1.27.4").
 		WithWorkdir("/src").
 		WithDirectory(".", m.Source, dagger.ContainerWithDirectoryOpts{
-			Include: []string{"**/zetakit.yaml", "**/*.go", "**/go.mod", "**/go.sum", "**/configs/*.yaml", "**/.gitkeep",
-				"zetakit/cmd/zetakit/templates/**"},
+			Include: []string{"**/zetakit.yaml", "**/zetakit.lock", "**/*.go", "**/go.mod", "**/go.sum", "**/configs/*.yaml", "**/.gitkeep",
+				"zetakit/cmd/zetakit/templates/**", "zetakit/api/proto/zetakit/v1/options.proto"},
 		}).
 		WithMountedCache("/go/pkg/mod", dag.CacheVolume("project-checks-mod")).
 		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("project-checks-build")).

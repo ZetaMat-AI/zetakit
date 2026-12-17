@@ -1,13 +1,18 @@
 // Package apperr classifies application failures and preserves their causes.
 package apperr
 
-import "errors"
+import (
+	"errors"
+	"maps"
+)
 
 // Error separates a reviewed public message from a local cause.
 type Error struct {
 	kind    Kind
 	code    string
 	message string
+	detail  any
+	params  map[string]any
 	cause   error
 }
 
@@ -21,7 +26,7 @@ func New(kind Kind, message string, opts ...Option) *Error {
 			apply(&cfg)
 		}
 	}
-	return &Error{kind: kind, code: cfg.code, message: message}
+	return &Error{kind: kind, code: cfg.code, message: message, detail: cfg.detail, params: cfg.params}
 }
 
 // Wrap attaches a cause without mutating the sentinel. A nil cause returns nil.
@@ -48,6 +53,12 @@ func (e *Error) Code() string { return e.code }
 
 // Message returns the application message without the wrapped cause.
 func (e *Error) Message() string { return e.message }
+
+// Detail returns only metadata explicitly assigned to this error.
+func (e *Error) Detail() any { return e.detail }
+
+// Params returns a copy of the public translation arguments.
+func (e *Error) Params() map[string]any { return maps.Clone(e.params) }
 
 // IsCode matches the first application error in the chain, not a hidden cause.
 // Empty codes never match.

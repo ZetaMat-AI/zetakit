@@ -1,4 +1,4 @@
-// Package connectserver mounts Connect services on HTTP routers.
+// Package connectserver provides Connect server diagnostics and HTTP routing.
 package connectserver
 
 import (

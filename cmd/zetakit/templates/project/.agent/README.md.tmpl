@@ -27,8 +27,11 @@
 
 ```text
 .
-├── zetakit.yaml               模板版本、模块、客户端和文件基线
+├── buf.yaml、buf.lock        Proto 模块与校验依赖版本
+├── zetakit.yaml               模块端口和客户端依赖
+├── zetakit.lock               模板版本和文件哈希，由 CLI 维护
 ├── dagger/                    architecture、fx 和容器检查模块 ci
+├── api/third_party/          IDE 使用的第三方 Proto，由 make proto-deps 同步
 ├── api/proto/<模块>/v1/       RPC 契约、读写类型和方法授权
 ├── gen/go/                   生成的消息、服务接口和客户端
 ├── cmd/<入口>/               选择运行方式

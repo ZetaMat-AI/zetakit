@@ -75,7 +75,10 @@ func checkEdges(dir, label, format string, blocked func(pkg, dep string) bool, p
 func (r rules) serverDependency(_ string, dep string) bool {
 	path, local := strings.CutPrefix(dep, r.module+"/")
 	if !local {
-		return within(dep, "github.com/labstack/echo") || within(dep, kitModule+"/contrib/nacos") || within(dep, "github.com/nacos-group/nacos-sdk-go")
+		return within(dep, kitModule+"/auth") ||
+			within(dep, "github.com/labstack/echo") ||
+			within(dep, kitModule+"/contrib/nacos") ||
+			within(dep, "github.com/nacos-group/nacos-sdk-go")
 	}
 	return within(path, modulesDir) ||
 		within(path, "internal/bootstrap") ||

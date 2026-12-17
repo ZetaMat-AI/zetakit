@@ -1,7 +1,7 @@
 package command
 
 import (
-	"{{.Module}}/internal/modules/{{.Name}}/application/permission"
+	{{if not .Annotated}}"{{.Module}}/internal/modules/{{.Name}}/application/permission"{{end}}
 	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
 	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
 )
@@ -9,12 +9,12 @@ import (
 // Service implements the write use cases.
 type Service struct {
 	writer   outbound.Writer
-	policies permission.Policies
+	{{if not .Annotated}}policies permission.Policies{{end}}
 }
 
 var _ inbound.Commands = (*Service)(nil)
 
 // New binds the write side of the service.
-func New(writer outbound.Writer, policies permission.Policies) *Service {
-	return &Service{writer: writer, policies: policies}
+func New(writer outbound.Writer{{if not .Annotated}}, policies permission.Policies{{end}}) *Service {
+	return &Service{writer: writer{{if not .Annotated}}, policies: policies{{end}}}
 }

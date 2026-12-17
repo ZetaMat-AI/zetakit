@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package {{.Name}}.v1;
 {{if .Annotated}}
+import "buf/validate/validate.proto";
 import "zetakit/v1/options.proto";
 {{end}}
 option go_package = "{{.Module}}/gen/go/{{.Name}}/v1;{{.Name}}v1";
@@ -24,14 +25,26 @@ service {{.Title}}Service {
 {{end}}}
 
 message PutRequest {
-  string id = 1;
-  string name = 2;
+  string id = 1{{if .Annotated}} [(buf.validate.field).cel = {
+    id: "string.not_blank"
+    message: "must not be blank"
+    expression: "this.trim() != ''"
+  }]{{end}};
+  string name = 2{{if .Annotated}} [(buf.validate.field).cel = {
+    id: "string.not_blank"
+    message: "must not be blank"
+    expression: "this.trim() != ''"
+  }]{{end}};
 }
 
 message PutResponse {}
 
 message GetRequest {
-  string id = 1;
+  string id = 1{{if .Annotated}} [(buf.validate.field).cel = {
+    id: "string.not_blank"
+    message: "must not be blank"
+    expression: "this.trim() != ''"
+  }]{{end}};
 }
 
 message GetResponse {

@@ -5,7 +5,8 @@ go 1.27.0
 toolchain go1.27.4
 
 tool (
-	connectrpc.com/connect/v2/cmd/protoc-gen-connect-go
+{{if .Local}}	github.com/ZetaMat-AI/zetakit/cmd/zetakit
+{{end}}	connectrpc.com/connect/v2/cmd/protoc-gen-connect-go
 	google.golang.org/protobuf/cmd/protoc-gen-go
 )
 
@@ -18,6 +19,8 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6
 	google.golang.org/protobuf v1.36.12
 )
+// Select the split googleapis modules before tidy resolves legacy Nacos dependencies.
+require google.golang.org/grpc v1.79.3 // indirect
 {{if .Local}}
 replace github.com/ZetaMat-AI/zetakit => ./zetakit
 replace github.com/ZetaMat-AI/zetakit/contrib/nacos => ./zetakit/contrib/nacos

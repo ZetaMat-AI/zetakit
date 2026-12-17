@@ -66,6 +66,10 @@ func (t *Target) validate(listener netip.AddrPort, r Registry) error {
 
 // Config contains the listener settings for the local service.
 type Config struct {
+	I18n struct {
+		Enabled bool `yaml:"enabled"`
+		DefaultLanguage string `yaml:"default_language"`
+	} `yaml:"i18n"`
 	Center   Center   `yaml:"config_center"`
 	Registry Registry `yaml:"registry"`
 	Auth     struct {
@@ -84,6 +88,9 @@ var _ validator = (*Config)(nil)
 
 // Validate checks the local listener and applies remote timeout defaults.
 func (cfg *Config) Validate() error {
+	if cfg.I18n.Enabled && cfg.I18n.DefaultLanguage == "" {
+		cfg.I18n.DefaultLanguage = "zh-CN"
+	}
 	if err := cfg.Center.Validate(); err != nil {
 		return err
 	}

@@ -7,17 +7,17 @@ import (
 	"strings"
 
 	"github.com/ZetaMat-AI/zetakit/apperr"
-	"github.com/ZetaMat-AI/zetakit/identity"
+	{{if not .Annotated}}"github.com/ZetaMat-AI/zetakit/identity"{{end}}
 
 	"{{.Module}}/internal/modules/{{.Name}}/{{if .Annotated}}ports/inbound{{else}}domain{{end}}"
 )
 
 // Get retrieves a record or reports a missing ID.
 func (s *Service) Get(ctx context.Context, {{if .Annotated}}in inbound.GetInput{{else}}id string{{end}}) ({{$out}}, error) {
-	if err := identity.Require(ctx, s.policies.Get); err != nil {
+	{{if not .Annotated}}if err := identity.Require(ctx, s.policies.Get); err != nil {
 		return {{$out}}{}, err
 	}
-	{{if .Annotated}}id := in.ID
+	{{else}}id := in.ID
     {{end}}if strings.TrimSpace(id) == "" {
 		return {{$out}}{}, apperr.New(apperr.InvalidArgument, "id is required")
 	}

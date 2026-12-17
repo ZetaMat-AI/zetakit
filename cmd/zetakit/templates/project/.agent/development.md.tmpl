@@ -19,7 +19,9 @@
 ### 带注解的 Connect RPC
 
 先按 [Proto 契约与权限](proto.md) 选择方法规则和继承范围。
-在 [Proto 契约](../api/proto) 里声明方法和消息，每个 RPC 只写一组 `(zetakit.v1.method)`，包含 `operation` 和一条访问规则。见[完整生成步骤](../README.md#从-proto-增加一个-rpc)。执行 `make generate` 后，直接在 `application/command` 或 `application/query` 的方法文件里补业务逻辑。保留 `identity.Require`，补资源级权限与拒绝无副作用的测试。新增依赖在 `service.go` 和模块装配层声明。不要手改生成的 DTO、端口、Handler、权限定义、映射或 Fx 注册。
+在 [Proto 契约](../api/proto) 里声明方法和消息，每个 RPC 只写一组 `(zetakit.v1.method)`，包含 `operation` 和一条访问规则。见[完整生成步骤](../README.md#从-proto-增加一个-rpc)。执行 `make generate` 后，直接在 `application/command` 或 `application/query` 的方法文件里补业务逻辑。Connect 拦截器执行方法授权。用例只补资源级权限与拒绝无副作用的测试。新增依赖在 `service.go` 和模块装配层声明。不要手改生成的 DTO、端口、Handler、权限定义、映射或 Fx 注册。
+
+Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。
 
 ### 手写入口和未启用注解的用例
 
@@ -38,7 +40,7 @@
 
 1. 在 `application/permission/permission.go` 用 `identity.Code` 声明业务权限码，按操作定义策略。单个权限用 `identity.Has`，任一满足用 `identity.Any`，同时满足用 `identity.All`。该包只依赖 `github.com/ZetaMat-AI/zetakit/identity`。
 2. 在 `adapters/inbound/permission.go` 将生成的方法常量绑定到策略。启用 `auth.enabled` 后，入口先验证凭证，再用可信主体及其授权构建 `identity.New(subject, codes...)`，通过 `identity.WithPrincipal` 将身份放入本次请求的上下文。禁止直接采信请求自报的权限码。跨进程调用需要在目标服务重新验证凭证。
-3. 在 `permission.For` 声明用例的有效策略，关闭认证的开发环境使用显式公开策略。在受保护的用例开头执行 `identity.Require(ctx, policy)`，失败直接返回。缺少身份时返回 `identity.ErrUnauthenticated`，身份已验证但不满足策略时返回 `identity.ErrForbidden`。涉及资源归属时还要核验访问范围。
+3. 在 `permission.For` 声明用例的有效策略，关闭认证的开发环境使用显式公开策略。RPC 方法权限交给 Connect 拦截器处理。直接调用 Go 接口时在入口执行 `identity.Require(ctx, policy)`，失败直接返回。缺少身份时返回 `identity.ErrUnauthenticated`，身份已验证但不满足策略时返回 `identity.ErrForbidden`。涉及资源归属时还要核验访问范围。
 4. 先运行模块策略测试，再用记录调用次数的替身验证方法授权失败时没有业务读写。策略测试通过只说明规则正确，入口是否启用需要实际请求验证。
 
 ### 失败路径

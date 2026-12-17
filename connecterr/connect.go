@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/ZetaMat-AI/zetakit/apperr"
+	"github.com/ZetaMat-AI/zetakit/i18n"
 )
 
 type mapping struct {
@@ -47,25 +48,47 @@ func ToConnect(err error) error {
 	return Mapper{}.ToConnect(err)
 }
 
-// ToConnect translates a server error, adding only a registered business code.
+// ToConnect translates a server error, publishing only local validation fields or a registered business code.
 func (m Mapper) ToConnect(err error) error {
+	return m.toConnect(context.Background(), err, nil)
+}
+
+func (m Mapper) toConnect(ctx context.Context, err error, t i18n.Translator) error {
 	if err == nil {
 		return nil
 	}
 	kind, message := apperr.Classify(err)
 	if code, ok := codesByKind[kind]; ok {
+		app, _ := errors.AsType[*apperr.Error](err)
+		if t != nil {
+			message = localize(ctx, t, kind, app, message)
+		}
 		rpc := connect.NewError(code, message).WithCause(err)
-		if app, ok := errors.AsType[*apperr.Error](err); ok && app != nil {
+		if app != nil {
+			if rejected, ok := errors.AsType[*invalidRequest](err); ok && kind == apperr.InvalidArgument {
+				return rejected.withFields(rpc)
+			}
 			return m.withDetail(rpc, app)
 		}
 		return rpc
 	}
 	if connectErr, ok := errors.AsType[*connect.Error](err); ok && connectErr != nil && !connectErr.IsRemote() {
 		if m, allowed := mappingsByCode[connectErr.Code()]; allowed {
-			return connect.NewError(connectErr.Code(), m.fallback).WithCause(err)
+			return connect.NewError(connectErr.Code(), i18n.Message(ctx, t, string(m.kind), m.fallback, nil)).WithCause(err)
 		}
 	}
-	return connect.NewError(connect.CodeInternal, "internal error").WithCause(err)
+	return connect.NewError(connect.CodeInternal, i18n.Message(ctx, t, string(apperr.Internal), "internal error", nil)).WithCause(err)
+}
+
+func localize(ctx context.Context, t i18n.Translator, kind apperr.Kind, app *apperr.Error, fallback string) string {
+	key := string(kind)
+	if app == nil {
+		return i18n.Message(ctx, t, key, fallback, nil)
+	}
+	if app.Code() != "" {
+		key = app.Code()
+	}
+	return i18n.Message(ctx, t, key, fallback, app.Params())
 }
 
 // FromConnect converts a downstream failure without exposing its message.

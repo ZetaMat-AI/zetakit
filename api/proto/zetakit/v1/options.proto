@@ -4,7 +4,7 @@ package zetakit.v1;
 
 import "google/protobuf/descriptor.proto";
 
-option go_package = "{{.Module}}/gen/go/zetakit/v1;zetakitv1";
+option go_package = "github.com/ZetaMat-AI/zetakit/gen/go/zetakit/v1;zetakitv1";
 
 message Method {
   enum Operation {

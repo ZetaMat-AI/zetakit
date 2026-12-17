@@ -1,0 +1,20 @@
+common.success: Success
+invalid_argument: Invalid request parameters
+unauthenticated: Authentication required
+permission_denied: Permission denied
+not_found: Record not found
+already_exists: Record already exists
+failed_precondition: Failed precondition
+aborted: Operation aborted
+resource_exhausted: Too many requests
+unavailable: Service unavailable
+deadline_exceeded: Request timed out
+canceled: Request canceled
+internal: Internal server error
+http_400: Bad request
+http_404: Resource not found
+http_405: Method not allowed
+validation.STRING_NOT_BLANK: Must not be blank
+validation.REQUIRED: Required
+validation.STRING_MAX_LEN: "Must not exceed {{.max}} characters"
+validation.STRING_MIN_LEN: "Must contain at least {{.min}} characters"

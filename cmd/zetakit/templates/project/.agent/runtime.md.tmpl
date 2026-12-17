@@ -12,6 +12,12 @@
 | 独立服务 | 只提供本服务和它实际使用的下游依赖 | 误以为组合入口的 Fx 提供者在另一进程也可用 |
 | 纯消费或定时进程（按需扩展） | 由独立入口装配用例、消息订阅或调度器，生命周期管理启动、取消与等待 | 沿用默认 HTTP 启动流程，额外监听无用端口 |
 
+## 普通 HTTP 与 Connect 响应
+
+`internal/bootstrap/module.go` 的 `newRouter` 统一配置 `httpjson`。普通 Echo 路由成功时 `return c.JSON(http.StatusOK, data)`，失败时直接 `return err`。响应固定包含 `code`、`msg`、`data`。需要公开字段名、校验原因等信息时使用 `apperr.WithDetail`，未提供时省略 `detail`。禁止传入原始错误、请求值或凭据。
+
+Connect 使用原生消息与协议错误，保留 `details`。禁止用全局中间件重写响应体。验证时在同一 Echo 实例检查普通 JSON、401/403、Connect 校验失败和无响应体的探针。
+
 ## 跨模块协作
 
 同步请求需要即时结果时，调用方定义自己的出站端口，由适配器使用对方的生成客户端。将下游结果映射为本模块的类型，在适配器处理 `connecterr.FromConnect`。不要导入对方业务实现、仓储或直接读写对方的表。发现反向依赖时先检查业务归属，聚合逻辑可放在同时依赖双方的上层用例中。
@@ -24,7 +30,7 @@
 
 先按[方法授权与继承规则](proto.md#选择权限)确认允许访问的调用端。同一监听地址下，Connect、gRPC、gRPC-Web 都能调用已注册的 RPC。共享入口统一按方法权限校验，禁止按请求头或协议跳过校验。
 
-- **对外 Gateway** 在 `Extensions` 提供 `auth.Authenticator`，将 `configs/gateway.yaml` 的 `auth.enabled` 设为 `true`。缺少认证器时 Fx 校验会失败。默认开发配置关闭认证。
+- **对外 Gateway** 在 `Extensions` 提供 `github.com/ZetaMat-AI/zetakit/auth` 的 `auth.Authenticator`，将 `configs/gateway.yaml` 的 `auth.enabled` 设为 `true`。缺少认证器时 Fx 校验会失败。默认开发配置关闭认证。
 - **独立服务** 只允许可信的上游访问。若业务仅需要网关做方法级授权，可以在独立进程设置 `auth.enabled: false`。开关影响整个进程，入口和用例都放行，直接访问该地址也不验权。示例监听回环地址，生产部署另需限制调用方，例如经 mTLS 校验服务身份并限制访问范围。
 - **用户级授权** 默认远程客户端不转发用户令牌。需要租户、资源归属或用户审计时，通过受信的客户端拦截器传递身份，并在后端验证。此时保留后端鉴权。
 

@@ -13,7 +13,7 @@
 
 ## 记录领域事件
 
-将 [aggregate.Root](../aggregate/root.go) 作为聚合的私有字段。`Root[string]` 中的 `string` 指业务 ID 的类型。下面的 `Item` 自己管理名称，`root` 保存 ID、已提交版本和待处理事件。给它改名只改变内存状态，持久化由仓储负责。
+将 [aggregate.Root](../aggregate/root.go) 作为聚合的私有字段。`Root[string]` 中的 `string` 指业务 ID 的类型。下面的 `Item` 自己管理名称，`root` 保存 ID 和待处理事件。给它改名只改变内存状态，持久化由仓储负责。
 
 ```go
 type Renamed struct{ Name string }
@@ -25,8 +25,8 @@ type Item struct {
     name string
 }
 
-func Restore(id, name string, version int64) *Item {
-    return &Item{root: aggregate.Restore(id, version), name: name}
+func Restore(id, name string) *Item {
+    return &Item{root: aggregate.New(id), name: name}
 }
 
 func (i *Item) Rename(name string) {
@@ -38,9 +38,17 @@ func (i *Item) Rename(name string) {
 }
 ```
 
-- 新建时用 `aggregate.New(id)`，初始版本为 0。加载已有对象用 `Restore`，不触发创建事件。每个写用例持有自己的实例，使用后不复制、不并发修改。
-- 聚合按需转发 `ID`、`Version`、`Events` 和 `MarkCommitted`。读取 `Events()` 只复制事件列表，载荷使用不可变值。事件 ID 和 UTC 时间在 `Raise` 时生成。
-- 仓储用已提交版本执行条件更新，仅在需要可靠投递时注册 Outbox 处理器，将选中的事件转换为消息并在同一事务中追加到 Outbox。最外层事务提交成功后才调用 `MarkCommitted(version)`。回滚保留原事件，版本冲突后重新加载并判断业务条件。遇到提交结果未知，应先按事件 ID 核实落库情况。
+默认不开启版本。仅在需要乐观锁时传入 `aggregate.WithVersion`。事件序号、事件投递和聚合版本各自独立。
+
+| 场景 | 构造 | 最外层事务提交后 |
+| --- | --- | --- |
+| 无版本列 | `aggregate.New(id)` | `err := root.MarkCommitted()` |
+| 新建并启用版本 | `aggregate.New(id, aggregate.WithVersion(0))` | `err := root.MarkCommitted(savedVersion)` |
+| 加载已有版本 | `aggregate.New(id, aggregate.WithVersion(row.Version))` | `err := root.MarkCommitted(savedVersion)` |
+
+用 `HasVersion()` 区分未启用和版本 0。加载快照不会产生新事件。每个命令持有自己的聚合实例，使用后不复制、不并发修改。仓储启用乐观锁后按旧版本执行条件更新，成功提交后传入实际保存的版本。读取 `Events()` 只复制事件列表，事件 ID 和 UTC 时间在 `Raise` 时生成。
+
+检查 `MarkCommitted` 的返回值。参数数量与模式不匹配时返回 `aggregate.ErrVersionMismatch`，上一个版本和待确认事件保持不变。此时数据库已提交，须重新加载，不能重试原写入。事务回滚时不要调用确认方法。
 
 ## 选择事件处理时机
 

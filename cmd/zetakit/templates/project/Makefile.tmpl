@@ -6,7 +6,7 @@ TO ?=
 NAME ?=
 export SERVICE CONFIG NAME TO
 
-.PHONY: help run server gateway fx fx-all architecture add-module add-client doctor generate fmt lint test build check
+.PHONY: help run server gateway fx fx-all architecture add-module add-client doctor proto-deps generate fmt lint test build check
 
 help: ## 显示命令
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -43,7 +43,10 @@ architecture: ## 检查分层、客户端与网关隔离
 fx-all: ## 扫描所有入口及配置变体
 	go run ./dagger/fx
 
-generate: ## 生成 Go 消息、Connect 契约、入站和出站端口、适配器和 Fx 装配
+proto-deps: ## 按 buf.lock 导出第三方 Proto，供 IDE 索引
+	$(ZETAKIT) proto-deps -dir "$(CURDIR)"
+
+generate: proto-deps ## 生成 Go 消息、Connect 契约、入站和出站端口、适配器和 Fx 装配
 	@files=$$(find api/proto -type f -name '*.proto' -print -quit) || exit 1; \
 	if [ -z "$$files" ]; then echo "api/proto 下暂无 .proto 文件，跳过生成"; exit 0; fi; \
 	buf lint && buf generate && $(ZETAKIT) generate
