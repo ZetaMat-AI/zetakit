@@ -1,7 +1,11 @@
 // Package {{.Name}} assembles the {{.Name}} module.
 package {{.Name}}
 
-import (
+{{if .WithoutExamples}}import "go.uber.org/fx"
+
+// Add storage providers here when the module needs persistence.
+var storage = fx.Options()
+{{else}}import (
     "go.uber.org/fx"
 
     "{{.Module}}/internal/modules/{{.Name}}/adapters/outbound/memory"
@@ -14,3 +18,4 @@ var storage = fx.Provide(fx.Annotate(
     fx.As(new(outbound.Reader)),
     fx.As(new(outbound.Writer)),
 ))
+{{end -}}

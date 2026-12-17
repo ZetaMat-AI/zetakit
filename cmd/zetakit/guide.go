@@ -11,7 +11,7 @@ func (svc inboundService) guidePath() string {
 
 // UseCasePath is shared by the starter writer and the module instructions.
 func (op operation) UseCasePath() string {
-	return "application/" + op.Package + "/" + methodFile(op.Name)
+	return useCasePath(op.Package, op.Name)
 }
 
 // Guide renders the validated rule tree as data inside a Markdown code span.

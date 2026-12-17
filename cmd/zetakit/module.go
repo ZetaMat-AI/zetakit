@@ -44,7 +44,7 @@ func reserved(name string) bool {
 	}
 }
 
-func addModule(dir, name string, dry bool) error {
+func addModule(dir, name string, dry, empty bool) error {
 	if !moduleName.MatchString(name) ||
 		reserved(name) {
 		return fmt.Errorf("invalid or reserved module name %q, use lower_snake_case", name)
@@ -82,6 +82,7 @@ func addModule(dir, name string, dry bool) error {
 	}
 	p.Name, p.Title = name, title(name)
 	p.Annotated = true
+	p.WithoutExamples = empty
 	used := make(map[int]bool, len(m.Modules))
 	for _, mod := range m.Modules {
 		used[mod.Port] = true
@@ -115,7 +116,10 @@ func addModule(dir, name string, dry bool) error {
 	if dry {
 		return nil
 	}
-	fmt.Printf("Registered %s in server and gateway. Standalone: go run ./cmd/%s (127.0.0.1:%d)\nConnect: /%s.v1.%sService/{Put,Get}\n", name, name, p.Port, name, p.Title)
+	fmt.Printf("Registered %s in server and gateway. Standalone: go run ./cmd/%s (127.0.0.1:%d)\n", name, name, p.Port)
+	if !empty {
+		fmt.Printf("Connect: /%s.v1.%sService/{Put,Get}\n", name, p.Title)
+	}
 	return nil
 }
 
@@ -185,7 +189,7 @@ func generateProto(dir string, root *os.Root, p project, files fileset) error {
 	if err != nil {
 		return err
 	}
-	if len(contracts[name].Operations) == 0 {
+	if !contracts[name].generatesInbound() {
 		return fmt.Errorf("missing annotations for %s", name)
 	}
 	svc := newInboundService(p, contracts[name])

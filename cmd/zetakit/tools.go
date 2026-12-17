@@ -140,6 +140,9 @@ func upgrade(dir string, dry bool) error {
 		p.Name, p.Title, p.Port = name, title(name), m.Modules[name].Port
 		module := p
 		module.Annotated = m.Baseline[fxPath(name)] != ""
+		// Keep the original scaffold choice even after the first RPC is added.
+		base := "internal/modules/" + name + "/"
+		module.WithoutExamples = module.Annotated && m.Baseline[base+"domain/record.go"] == "" && m.Baseline[base+"adapters/outbound/memory/store.go"] == ""
 		generated, err := module.render("module")
 		if err != nil {
 			return err

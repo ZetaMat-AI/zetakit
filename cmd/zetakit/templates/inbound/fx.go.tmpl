@@ -11,7 +11,7 @@ import (
     "{{.Module}}/internal/modules/{{.Name}}/adapters/inbound/connect"
     {{if .Commands}}"{{.Module}}/internal/modules/{{.Name}}/application/command"{{end}}
     {{if .Queries}}"{{.Module}}/internal/modules/{{.Name}}/application/query"{{end}}
-    "{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+    {{if .Operations}}"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"{{end}}
 )
 
 var Permissions = policy.Permissions
@@ -19,7 +19,7 @@ var Permissions = policy.Permissions
 var Module = fx.Module(client.Name,
     adapters,
     storage,
-    fx.Provide(
+    fx.Provide({{if .Operations}}
         {{if .Commands}}fx.Annotate(command.New,
             fx.As(new(inbound.Commands)),
             {{range .Commands}}fx.As(new(inbound.{{.Port}})),
@@ -28,7 +28,7 @@ var Module = fx.Module(client.Name,
             fx.As(new(inbound.Queries)),
             {{range .Queries}}fx.As(new(inbound.{{.Port}})),
             {{end}}),{{end}}
-        fx.Annotate(connect.New, fx.As(new(pb.{{.Title}}ServiceHandler))),
+        {{end}}fx.Annotate(connect.New, fx.As(new(pb.{{.Title}}ServiceHandler))),
     ),
     fx.Invoke(pb.Register{{.Title}}ServiceHandler),
 )

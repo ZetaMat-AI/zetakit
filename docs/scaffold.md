@@ -6,7 +6,7 @@
 
 ## 从哪里改代码
 
-`zetakit init` 创建空 Server 和纯远程 Gateway，配置 Echo、Connect、Fx、Buf 和检查工具。`zetakit add module order` 创建订单模块、独立服务和客户端，并把模块注册到 Server 和 Gateway。添加模块或客户端前可加 `--dry-run` 预览文件变化。
+`zetakit init` 创建空 Server 和纯远程 Gateway，配置 Echo、Connect、Fx、Buf 和检查工具。`zetakit add module order` 创建订单模块、独立服务和客户端，并把模块注册到 Server 和 Gateway。使用 `zetakit add module inventory --empty` 可直接创建空服务，跳过 Put、Get、Record 和内存仓储。添加模块或客户端前可加 `--dry-run` 预览文件变化。
 
 一次本地查询依次经过 Connect 服务端拦截器、Handler、`inbound.Queries`、`query.Service` 和 `outbound.Reader`，最后由内存仓储执行。写入走 `inbound.Commands`、`command.Service` 和 `outbound.Writer`。Fx 将同一个仓储实例绑定到两个出站端口，读写共享数据。
 
@@ -101,8 +101,11 @@ curl -fsS "$base/Exists" -H 'Content-Type: application/json' -d '{"id":"001"}'
 
 ### 生成边界
 
-- 入站生成支持同模块 v1 包内的顶层扁平标量消息和一元 RPC。嵌套消息、枚举、列表、map、oneof、显式 optional 和流式 RPC 超出当前生成范围。未使用注解的服务可以继续手写。
-- 用例文件只在缺失时创建。改名、删除、改变签名或切换读写侧后，手动迁移相关实现、调用方和测试。不要直接修改带生成标记的文件。
+- 入站生成支持同模块 v1 包内的顶层扁平标量消息和一元 RPC。嵌套消息、枚举、列表、map、oneof、显式 optional 和流式 RPC 超出当前生成范围。已有 RPC 且未托管的无注解服务可以继续手写。
+- 显式声明 `service InventoryService {}` 时，生成器维护 Handler、空权限表、入站端口和 Fx 装配。删除最后一个 RPC 时保留对应的 service 声明，移除未使用的导入和服务授权。首个 RPC 要声明 `(zetakit.v1.method)`。每次修改后执行 `make generate`。
+- 用例文件只在缺失时创建。调整签名后手动迁移已有实现和调用方。不要直接修改带生成标记的文件。
+- 删除 RPC、改名或切换读写侧后，先用 `zetakit generate --dry-run` 预览，再执行 `make generate`。生成器比对新旧入站接口，只删除已移除方法对应、且内容与 `zetakit.lock` 基线一致的业务骨架，包括默认的 `put.go` 和 `get.go`。没有可核对的旧接口时不推测文件归属。
+- 已修改或未受管的实现会保留并提示路径，旧基线随本次生成解除。按提示迁移或手动删除相关实现，再检查旧 DTO、调用方和测试。若已托管服务缺失，或仍有 RPC 却移除了所有方法注解，生成器仍会停止，避免误清理整个服务。
 - 已有手写服务迁移前先备份定制逻辑，再用 `zetakit generate --dry-run` 检查冲突。生成器拒绝覆盖手改的受管文件。
 
 ## 从 Proto 校验请求

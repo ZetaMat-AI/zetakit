@@ -17,7 +17,7 @@ import (
 
 const usage = `usage:
   zetakit init -module example.com/myapp [-dir .] [-local]
-  zetakit add module <name> [-dir .] [--dry-run]
+  zetakit add module <name> [--empty] [-dir .] [--dry-run]
   zetakit add client <target> --to <caller> [-dir .] [--dry-run]
   zetakit proto-deps [-dir .] [--dry-run]
   zetakit generate [-dir .] [--dry-run]
@@ -90,8 +90,11 @@ func run(args []string) error {
 		dir := flags.String("dir", ".", "project directory")
 		dry := flags.Bool("dry-run", false, "show changes without writing")
 		var caller string
+		var empty bool
 		if args[1] == "client" {
 			flags.StringVar(&caller, "to", "", "module consuming the client")
+		} else {
+			flags.BoolVar(&empty, "empty", false, "create a service without example RPCs or storage")
 		}
 		if err := flags.Parse(args[3:]); err != nil {
 			return err
@@ -100,7 +103,7 @@ func run(args []string) error {
 			return errors.New(usage)
 		}
 		if args[1] == "module" {
-			return addModule(*dir, args[2], *dry)
+			return addModule(*dir, args[2], *dry, empty)
 		}
 		if !moduleName.MatchString(caller) || !moduleName.MatchString(args[2]) {
 			return errors.New(usage)

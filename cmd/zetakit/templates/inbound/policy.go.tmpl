@@ -11,7 +11,7 @@
 
 package permission
 
-import "github.com/ZetaMat-AI/zetakit/identity"
+{{if .Operations}}import "github.com/ZetaMat-AI/zetakit/identity"{{end}}
 
 {{$single := false}}{{range .Operations}}{{if eq .Access.Kind "has"}}{{$single = true}}{{end}}{{end}}
 {{if $single}}const (
@@ -24,7 +24,7 @@ type Policies struct {
 }
 
 func For(enabled bool) Policies {
-    if !enabled {
+    {{if .Operations}}if !enabled {
         return Policies{
             {{range .Operations}}{{.Name}}:identity.Public(),
             {{end}}}
@@ -33,7 +33,7 @@ func For(enabled bool) Policies {
         {{range .}}{{template "scope" .}},
         {{end}})
     {{end}}{{end}}
-    return Policies{
+    {{end}}return Policies{
         {{range .Operations}}{{$inherit := and $.Grants (not .Access.SkipService) -}}
         {{.Name}}: {{if and (not $inherit) (eq (len .Access.Rules) 1)}}{{template "scope" (index .Access.Rules 0)}}
         {{- else if .Access.Rules}}identity.Any(

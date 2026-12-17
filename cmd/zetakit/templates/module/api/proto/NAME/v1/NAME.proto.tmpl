@@ -1,13 +1,14 @@
 syntax = "proto3";
 
 package {{.Name}}.v1;
-{{if .Annotated}}
+{{if and .Annotated (not .WithoutExamples)}}
 import "buf/validate/validate.proto";
 import "zetakit/v1/options.proto";
 {{end}}
 option go_package = "{{.Module}}/gen/go/{{.Name}}/v1;{{.Name}}v1";
 
-service {{.Title}}Service {
+{{if .WithoutExamples}}service {{.Title}}Service {}
+{{else}}service {{.Title}}Service {
 {{if .Annotated}}  rpc Put(PutRequest) returns (PutResponse) {
     option (zetakit.v1.method) = {
       operation: COMMAND
@@ -51,3 +52,4 @@ message GetResponse {
   string id = 1;
   string name = 2;
 }
+{{end -}}

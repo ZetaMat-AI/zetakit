@@ -139,6 +139,14 @@ func generateRPCs(dir, caller, target string, dry bool) error {
 		}
 		updates = append(updates, update{path, old, body})
 	}
+	removed, err := planRemovedUseCases(root, m, updates)
+	if err != nil {
+		return err
+	}
+	if caller != "" && len(removed) > 0 {
+		return fmt.Errorf("RPCs were removed: run make generate before adding a client")
+	}
+	updates = append(updates, removed...)
 	if len(files) == 0 && len(updates) == 0 && before[lockPath] != nil {
 		return nil
 	}
@@ -150,7 +158,11 @@ func generateRPCs(dir, caller, target string, dry bool) error {
 		return err
 	}
 	if !dry {
-		fmt.Printf("Synchronized files: %d created, %d updated\n", len(files), len(updates))
+		for _, u := range removed {
+			fmt.Println("removed", u.path)
+		}
+		fmt.Printf("Synchronized files: %d created, %d updated, %d removed\n",
+			len(files), len(updates)-len(removed), len(removed))
 	}
 	return nil
 }

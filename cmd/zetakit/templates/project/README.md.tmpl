@@ -229,13 +229,15 @@ rpc Delete(DeleteRequest) returns (DeleteResponse) {
 1. 用 `QUERY` 声明只读方法，用 `COMMAND` 声明有写入或外部副作用的方法。
 2. 执行 `make generate`。检查 `ports/inbound` 中的 Go 输入、输出、小接口和组合接口。空响应在用例中只返回 `error`。Connect Handler、权限策略、方法映射和 `internal/bootstrap/<模块>/inbound.gen.go` 会同步更新。
 3. 打开 `internal/modules/<模块>/application/query/get_detail.go`，实现查询和数据范围检查。写方法在 `application/command`。新骨架在实现前返回 `FailedPrecondition`。仓储、领域规则、事务、资源级授权和业务测试由开发者维护。新依赖在 `service.go` 和 `internal/bootstrap/<模块>/module.go` 装配。
-4. 运行 `make check` 和 `make doctor`。有 `Code generated` 标记的文件禁止手改。用例文件只在缺失时创建，变更签名、改名、删除方法或切换读写侧后，需自行迁移旧实现与测试。
+4. 运行 `make check` 和 `make doctor`。有 `Code generated` 标记的文件禁止手改。用例文件只在缺失时创建。移除 RPC、改名或切换读写侧时，`make generate` 清理未修改的旧骨架，保留有改动的文件并提示路径。按提示处理旧实现，手动迁移签名、调用方和测试。
 
 `zetakit init` 会按 `buf.lock` 导出第三方 Proto，`make generate` 会先同步这些文件。克隆仓库后可单独运行 `make proto-deps`，无需生成业务代码。若 IDEA 或 GoLand 仍提示找不到 `buf/validate/validate.proto`，在 Protocol Buffers 设置中将当前项目的 `api/proto` 和 `api/third_party` 分别设为导入根目录。打开多个工程时只配置当前项目的两条路径。
 
 Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。
 
-未使用注解的已有服务保持手写模式。整个服务启用注解后，生成器只支持同模块 v1 下的顶层扁平标量消息和一元 RPC。流式方法、嵌套消息、枚举、列表、映射、oneof 和显式 optional 会报错。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
+用 `zetakit add module inventory --empty` 创建空服务，跳过示例 RPC 和存储。保留 `service InventoryService {}` 时，生成器继续维护 Fx 和空权限表。添加首个 RPC 时声明 `(zetakit.v1.method)` 并执行 `make generate`。
+
+已有 RPC 且未托管的无注解服务保持手写模式。整个服务启用注解后，生成器只支持同模块 v1 下的顶层扁平标量消息和一元 RPC。流式方法、嵌套消息、枚举、列表、映射、oneof 和显式 optional 会报错。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
 
 ## 添加下游客户端
 

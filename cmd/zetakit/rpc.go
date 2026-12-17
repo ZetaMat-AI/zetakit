@@ -21,9 +21,15 @@ type method struct {
 }
 
 type contract struct {
+	// Empty is true only for an explicitly declared service with zero RPCs.
+	Empty      bool
 	Grants     []accessRule
 	Methods    []method
 	Operations []operation
+}
+
+func (c contract) generatesInbound() bool {
+	return c.Empty || len(c.Operations) > 0
 }
 
 func readServices(dir string, p project, targets map[string]bool) (map[string]contract, error) {
@@ -74,7 +80,7 @@ func readServices(dir string, p project, targets map[string]bool) (map[string]co
 			if svc.GoName != title(target)+"Service" {
 				continue
 			}
-			c := contract{Operations: ops, Grants: grants}
+			c := contract{Empty: len(svc.Methods) == 0, Operations: ops, Grants: grants}
 			services[target] = c
 			if !targets[target] {
 				continue

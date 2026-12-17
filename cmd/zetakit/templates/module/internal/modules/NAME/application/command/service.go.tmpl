@@ -1,6 +1,15 @@
 package command
 
-import (
+{{if .WithoutExamples}}import "{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+
+// Service implements the command use cases.
+type Service struct{}
+
+var _ inbound.Commands = (*Service)(nil)
+
+// New constructs the service.
+func New() *Service { return &Service{} }
+{{else}}import (
 	{{if not .Annotated}}"{{.Module}}/internal/modules/{{.Name}}/application/permission"{{end}}
 	"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
 	"{{.Module}}/internal/modules/{{.Name}}/ports/outbound"
@@ -18,3 +27,4 @@ var _ inbound.Commands = (*Service)(nil)
 func New(writer outbound.Writer{{if not .Annotated}}, policies permission.Policies{{end}}) *Service {
 	return &Service{writer: writer{{if not .Annotated}}, policies: policies{{end}}}
 }
+{{end -}}

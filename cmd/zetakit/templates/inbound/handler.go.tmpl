@@ -3,11 +3,11 @@
 package connect
 
 import (
-    "context"
+    {{if .Operations}}"context"
 
-    v1 "{{.Module}}/gen/go/{{.Name}}/v1"
+    v1 "{{.Module}}/gen/go/{{.Name}}/v1"{{end}}
     pb "{{.Module}}/gen/go/{{.Name}}/v1/{{.Name}}v1connect"
-    "{{.Module}}/internal/modules/{{.Name}}/ports/inbound"
+    {{if .Operations}}"{{.Module}}/internal/modules/{{.Name}}/ports/inbound"{{end}}
 )
 
 type Handler struct {

@@ -33,7 +33,7 @@ func starterPaths(name string) []string {
 // original scaffold so unannotated callers and the remote gateway stay isolated.
 func planInbound(root *os.Root, p project, m manifest, c contract, files fileset) error {
 	managed := m.Baseline[fxPath(p.Name)] != ""
-	if len(c.Operations) == 0 {
+	if !c.generatesInbound() {
 		if managed {
 			return fmt.Errorf("missing service annotations, refusing to leave stale permissions")
 		}
@@ -155,7 +155,14 @@ func prepareStarter(root *os.Root, svc inboundService, files fileset) error {
 	if err != nil {
 		return err
 	}
-	for _, path := range starterPaths(svc.Name) {
+	paths := starterPaths(svc.Name)
+	if len(svc.Operations) == 0 {
+		// Legacy constructors require the policy provider removed by generated Fx.
+		// Migrate only unchanged templates before the first RPC is added.
+		base := "internal/modules/" + svc.Name + "/application/"
+		paths = append(paths, base+"command/service.go", base+"query/service.go")
+	}
+	for _, path := range paths {
 		old, err := root.ReadFile(path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -169,6 +176,14 @@ func prepareStarter(root *os.Root, svc inboundService, files fileset) error {
 		switch {
 		case strings.HasSuffix(path, "/module.go"):
 			files[path], err = renderFile("templates/inbound/storage.go.tmpl", svc)
+		case strings.HasSuffix(path, "/service.go"):
+			if old == nil {
+				continue
+			}
+			p := svc.project
+			p.Annotated = true
+			template := strings.Replace(path, "internal/modules/"+svc.Name+"/", "templates/module/internal/modules/NAME/", 1)
+			files[path], err = p.execute(template + ".tmpl")
 		case strings.HasSuffix(path, "/permission_test.go"):
 			files[path], err = renderFile("templates/inbound/policy_test.go.tmpl", svc)
 		default:
@@ -191,6 +206,10 @@ func prepareStarter(root *os.Root, svc inboundService, files fileset) error {
 
 func retiredStarter(pkg string) []byte {
 	return []byte("// Reserved for a previously scaffolded operation.\npackage " + pkg + "\n")
+}
+
+func useCasePath(pkg, name string) string {
+	return "application/" + pkg + "/" + methodFile(name)
 }
 
 func methodFile(name string) string {

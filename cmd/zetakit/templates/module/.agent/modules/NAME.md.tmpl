@@ -2,7 +2,8 @@
 
 [开发入口](../README.md) · [增加方法或更换存储](../development.md) · [部署与跨模块调用](../runtime.md)
 
-独立入口 [cmd/{{.Name}}](../../cmd/{{.Name}}/main.go) 读取 [{{.Name}}.yaml](../../configs/{{.Name}}.yaml)。[Proto](../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 定义服务，[客户端](../../internal/clients/{{.Name}}/client.go) 提供 `{{.Title}}ServiceClient`，[Fx 装配](../../internal/bootstrap/{{.Name}}/module.go) 只创建一个内存实例，分别对外提供读取和写入能力。
+{{if .WithoutExamples}}在 [Proto](../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 中声明首个 RPC 和 `(zetakit.v1.method)`，执行 `make generate`，按[方法表](../../internal/modules/{{.Name}}/AGENTS.md) 实现用例。需要存储时在 [Fx 装配](../../internal/bootstrap/{{.Name}}/module.go) 中增加依赖。
+{{else}}独立入口 [cmd/{{.Name}}](../../cmd/{{.Name}}/main.go) 读取 [{{.Name}}.yaml](../../configs/{{.Name}}.yaml)。[Proto](../../api/proto/{{.Name}}/v1/{{.Name}}.proto) 定义服务，[客户端](../../internal/clients/{{.Name}}/client.go) 提供 `{{.Title}}ServiceClient`，[Fx 装配](../../internal/bootstrap/{{.Name}}/module.go) 只创建一个内存实例，分别对外提供读取和写入能力。
 
 ## AI 开发顺序
 
@@ -96,3 +97,4 @@ curl -i "$base/Get" -H 'Content-Type: application/json' -d '{"id":" "}'
 ```
 
 预期依次为 200、200、400。第二次响应应包含写入的 ID 和名称。用例测试放在相应方法旁，执行 `go test -race -count=1 ./internal/modules/{{.Name}}/...`。没有测试文件时记录为未覆盖。
+{{end -}}

@@ -4,7 +4,7 @@
 
 ## 定位用例
 
-以下是开启认证时的[方法策略](application/permission/permission.go)。用例文件相对于 `internal/modules/{{.Name}}/`。
+{{if .Operations}}以下是开启认证时的[方法策略](application/permission/permission.go)。用例文件相对于 `internal/modules/{{.Name}}/`。
 {{if .Grants}}
 服务授权为 {{range $i, $grant := .Grants}}{{if $i}} 或 {{end}}`{{$grant.Guide}}`{{end}}。标有“继承”的方法，满足任一服务授权或方法条件即可调用。
 {{end}}
@@ -13,9 +13,11 @@
 {{range .Operations -}}
 | `{{.Name}}` | [{{.UseCasePath}}]({{.UseCasePath}}) | `{{.Access.Guide}}` | {{if .Access.SkipService}}关闭继承{{else if $.Grants}}继承{{else}}未配置{{end}} |
 {{end}}
-## 修改步骤
+{{else}}当前服务未声明 RPC，生成器维护空权限表和 Fx 装配。新增首个方法时导入 `zetakit/v1/options.proto` 并声明操作类型和权限。
 
-1. 改契约或授权时先改 Proto，按[权限指南](../../../.agent/proto.md)核对调用端、服务授权和拒绝条件。从项目根执行 `make generate`，再回到上表定位用例。仅改业务行为时直接写用例测试。
+{{end}}## 修改步骤
+
+1. 改契约或授权时先改 Proto，按[权限指南](../../../.agent/proto.md)核对调用端、服务授权和拒绝条件。从项目根执行 `make generate`，{{if .Operations}}再回到上表定位用例。仅改业务行为时直接写用例测试。{{else}}再检查生成的方法表和用例骨架。{{end}}
 2. 在现有 `Service` 上实现方法，RPC 方法权限由 Connect `ServerInterceptor` 在 Handler 前检查。用例按可信身份校验资源归属。直接调用入站接口时，调用方须单独授权。查询返回投影，写入通过[领域方法](../../../.agent/domain.md)保证状态合法。拒绝时不得写入或发事件。
 3. 需要外部数据时，在 `ports/outbound` 定义最小接口，在 `adapters/outbound` 实现。构造参数放入对应的 `service.go`，在[模块装配](../../bootstrap/{{.Name}}/module.go)绑定。不要修改生成的 Handler、入站端口、权限映射或 Fx 注册。
 4. 在项目根执行以下命令。新增接口时补充匿名、权限不足、成功和业务拒绝测试，确认失败路径没有多余调用。

@@ -20,13 +20,14 @@ import (
 var templates embed.FS
 
 type project struct {
-	Module    string
-	Local     bool
-	Annotated bool
-	Name      string
-	Title     string
-	Names     []string
-	Port      int
+	Module          string
+	Local           bool
+	Annotated       bool
+	WithoutExamples bool
+	Name            string
+	Title           string
+	Names           []string
+	Port            int
 }
 
 type fileset map[string][]byte
@@ -51,6 +52,15 @@ func (p project) render(kind string) (fileset, error) {
 		files[optionsPath] = schema.Options(p.Module)
 	}
 	if err == nil && kind == "module" {
+		if p.WithoutExamples {
+			base := "internal/modules/" + p.Name + "/"
+			for _, path := range []string{
+				"domain/record.go", "ports/outbound/store.go", "adapters/outbound/memory/store.go",
+				"application/command/put.go", "application/query/get.go",
+			} {
+				delete(files, base+path)
+			}
+		}
 		files["internal/bootstrap/"+p.Name+"/clients.gen.go"], err = p.clientRegistry(nil)
 	}
 	return files, err
