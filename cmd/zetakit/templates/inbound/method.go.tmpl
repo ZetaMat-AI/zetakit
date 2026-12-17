@@ -10,6 +10,10 @@ import (
 
 // {{.Name}} handles the {{.Name}} use case.
 func (s *Service) {{.Name}}(ctx context.Context, in inbound.{{.Name}}Input) {{if .Out}}(inbound.{{.Name}}Output, error){{else}}error{{end}} {
-    // TODO: Implement the business rules. This file is created only once.
+    {{- if eq .Package "command"}}
+    // [TODO] {{.Target}}.{{.Name}}：检查资源归属和业务规则，执行状态变更并保存结果。
+    {{- else}}
+    // [TODO] {{.Target}}.{{.Name}}：按调用方可见范围查询数据{{if .Out}}，组装 {{.Name}}Output{{end}}。
+    {{- end}}
     return {{if .Out}}inbound.{{.Name}}Output{}, {{end}}apperr.New(apperr.FailedPrecondition, "use case not implemented")
 }

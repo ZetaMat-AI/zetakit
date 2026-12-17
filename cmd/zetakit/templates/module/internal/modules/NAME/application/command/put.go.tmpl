@@ -15,7 +15,8 @@ func (s *Service) Put(ctx context.Context, {{if .Annotated}}in inbound.PutInput{
 	{{if not .Annotated}}if err := identity.Require(ctx, s.policies.Put); err != nil {
 		return err
 	}
-	{{else}}record := domain.Record{ID: in.ID, Name: in.Name}
+	{{else}}// [TODO] {{.Name}}.Put：按业务规则校验写入范围，明确同一 ID 重复写入时的处理方式。
+	record := domain.Record{ID: in.ID, Name: in.Name}
     {{end}}if !record.Valid() {
 		return apperr.New(apperr.InvalidArgument, "id and name are required")
 	}
