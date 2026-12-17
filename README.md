@@ -99,6 +99,7 @@ var ErrUserNotFound = apperr.New(
 | 配置中心（开发版） | [configcenter](configcenter) · [Nacos](contrib/nacos) | [运行时配置、订阅和文件轮询](docs/configuration.md) |
 | 服务注册与发现（开发版） | [registry](registry) · [balancer](balancer) · [Nacos](contrib/nacos) | [Nacos、静态地址、DNS 与内存注册中心](docs/discovery.md) |
 | 日志与请求关联 | [logging](logging) · [requestid](requestid) | [请求 ID 与结构化日志](docs/components.md#请求-id-与日志) |
+| 快照、索引与共享订阅 | [cache](cache) | [Store、Indexer 和 SharedInformer](docs/cache.md) · [Reflector](docs/cache.md#版本化快照同步) |
 | 聚合、领域事件与消息 | [aggregate](aggregate) · [event](event) · [messaging](messaging) | [按类型订阅](docs/events.md#按具体事件类型订阅) · [历史回放](docs/events.md#保存与回放事件) · [Outbox](docs/events.md#选择消息接口) |
 | 数据结构与地址匹配 | [set](set) · [ipset](ipset) | [并发集合](set/sync_set.go) · [IP 与 CIDR 匹配](ipset/set.go) |
 
