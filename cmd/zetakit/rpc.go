@@ -14,10 +14,24 @@ import (
 	"google.golang.org/protobuf/types/pluginpb"
 )
 
-type field struct{ Name, Wire, Type string }
+type field struct {
+	Name, Wire, Type string
+	Item             *listItem
+}
+
+type listItem struct {
+	Type    string
+	Fields  []field
+	Declare bool
+}
+
 type method struct {
 	Name, Type, Port, Input, Output string
 	In, Out                         []field
+}
+
+func (m method) HasItems() bool {
+	return slices.ContainsFunc(m.Out, func(f field) bool { return f.Item != nil })
 }
 
 type contract struct {
@@ -85,11 +99,15 @@ func readServices(dir string, p project, targets map[string]bool) (map[string]co
 			if !targets[target] {
 				continue
 			}
+			items := newItemNames(svc, false)
 			for _, rpc := range svc.Methods {
 				spec, ok := describe(p.Module, target, rpc)
 				if !ok {
 					fmt.Fprintf(os.Stderr, "%s.%s: native client only, implement the outbound port and adapter manually\n", svc.GoName, rpc.GoName)
 					continue
+				}
+				if err := items.declare(spec); err != nil {
+					return nil, err
 				}
 				c.Methods = append(c.Methods, spec)
 			}
@@ -105,16 +123,29 @@ func readServices(dir string, p project, targets map[string]bool) (map[string]co
 	return services, nil
 }
 
-func scalarFields(msg *protogen.Message) ([]field, bool) {
+// Only the top-level response can contain lists. List elements and requests
+// share the same scalar-only rules, including the normalized name checks.
+func messageFields(msg *protogen.Message, allowLists bool) ([]field, bool) {
 	var fields []field
 	seen := map[string]bool{}
 	for _, f := range msg.Fields {
 		d := f.Desc
-		if d.IsList() || d.IsMap() || d.HasPresence() || d.ContainingOneof() != nil {
+		if (d.IsList() && !allowLists) || d.IsMap() || d.HasPresence() || d.ContainingOneof() != nil {
 			return nil, false
 		}
 		var typ string
+		var item *listItem
 		switch d.Kind() {
+		case protoreflect.MessageKind:
+			if !d.IsList() || !localMessage(f.Message, msg.GoIdent.GoImportPath) {
+				return nil, false
+			}
+			children, ok := messageFields(f.Message, false)
+			if !ok {
+				return nil, false
+			}
+			typ = f.Message.GoIdent.GoName
+			item = &listItem{Type: typ, Fields: children}
 		case protoreflect.StringKind:
 			typ = "string"
 		case protoreflect.BoolKind:
@@ -136,6 +167,9 @@ func scalarFields(msg *protogen.Message) ([]field, bool) {
 		default:
 			return nil, false
 		}
+		if d.IsList() {
+			typ = "[]" + typ
+		}
 		name := f.GoName
 		for _, suffix := range []string{"Id", "Url", "Http", "Rpc"} {
 			if strings.HasSuffix(name, suffix) {
@@ -147,31 +181,68 @@ func scalarFields(msg *protogen.Message) ([]field, bool) {
 			return nil, false
 		}
 		seen[name] = true
-		fields = append(fields, field{Name: name, Wire: f.GoName, Type: typ})
+		fields = append(fields, field{Name: name, Wire: f.GoName, Type: typ, Item: item})
 	}
 	return fields, true
 }
 
+func localMessage(msg *protogen.Message, path protogen.GoImportPath) bool {
+	return msg.GoIdent.GoImportPath == path && msg.Desc.Parent() == msg.Desc.ParentFile()
+}
+
+// Each list element has its own DTO named after its Proto message. Declare
+// it once per service, even when commands and queries share the message.
+type itemNames struct {
+	reserved map[string]bool
+	declared map[string]bool
+}
+
+func newItemNames(svc *protogen.Service, inbound bool) itemNames {
+	reserved := map[string]bool{"Commands": inbound, "Queries": inbound}
+	for _, rpc := range svc.Methods {
+		name := rpc.GoName
+		reserved[name+"Input"], reserved[name+"Output"] = true, true
+		if inbound {
+			reserved[inboundPort(name)] = true
+		} else {
+			reserved[strings.TrimPrefix(portName(svc.GoName, name), svc.GoName)] = true
+		}
+	}
+	return itemNames{reserved: reserved, declared: make(map[string]bool)}
+}
+
+func (names itemNames) declare(m method) error {
+	for _, f := range m.Out {
+		if f.Item == nil {
+			continue
+		}
+		name := f.Item.Type
+		if names.reserved[name] {
+			return fmt.Errorf("%s.%s: list item %s conflicts with a generated port or DTO", m.Name, f.Wire, name)
+		}
+		f.Item.Declare = !names.declared[name]
+		names.declared[name] = true
+	}
+	return nil
+}
+
 func describe(module, target string, m *protogen.Method) (method, bool) {
 	spec := method{
-
 		Port: portName(title(target), m.GoName), Name: m.GoName, Type: title(target) + m.GoName,
 		Input: m.Input.GoIdent.GoName, Output: m.Output.GoIdent.GoName,
 	}
+	path := protogen.GoImportPath(module + "/gen/go/" + target + "/v1")
 	if !methodName.MatchString(m.GoName) || m.Desc.IsStreamingClient() || m.Desc.IsStreamingServer() {
 		return spec, false
 	}
-	path := protogen.GoImportPath(module + "/gen/go/" + target + "/v1")
-	for _, msg := range []*protogen.Message{m.Input, m.Output} {
-		if msg.GoIdent.GoImportPath != path || msg.Desc.Parent() != msg.Desc.ParentFile() {
-			return spec, false
-		}
+	if !localMessage(m.Input, path) || !localMessage(m.Output, path) {
+		return spec, false
 	}
-	in, ok := scalarFields(m.Input)
+	in, ok := messageFields(m.Input, false)
 	if !ok {
 		return spec, false
 	}
-	out, ok := scalarFields(m.Output)
+	out, ok := messageFields(m.Output, true)
 	if !ok {
 		return spec, false
 	}

@@ -222,12 +222,16 @@ func operations(module, name string, svc *protogen.Service, opts []*descriptorpb
 	if svc.GoName != title(name)+"Service" {
 		return nil, fmt.Errorf("%s: annotations require %sService", svc.Desc.FullName(), title(name))
 	}
+	items := newItemNames(svc, true)
 	var ops []operation
 	for i, rpc := range svc.Methods {
 		a := annotations[i]
 		spec, ok := describe(module, name, rpc)
 		if !ok {
-			return nil, fmt.Errorf("%s: annotated methods require unary RPCs with local, flat scalar messages", rpc.Desc.FullName())
+			return nil, fmt.Errorf("%s: annotated methods require local unary RPCs with scalar fields or response lists of scalars or flat local messages", rpc.Desc.FullName())
+		}
+		if err := items.declare(spec); err != nil {
+			return nil, err
 		}
 		op := operation{method: spec, Access: a.access}
 		switch a.kind {

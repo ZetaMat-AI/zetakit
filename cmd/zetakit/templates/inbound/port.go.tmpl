@@ -10,6 +10,12 @@ type {{.Name}}Input struct {
     {{end}}
 }
 {{if .Out}}
+{{range .Out}}{{with .Item}}{{if .Declare}}
+type {{.Type}} struct {
+    {{range .Fields}}{{.Name}} {{.Type}}
+    {{end}}
+}
+{{end}}{{end}}{{end -}}
 type {{.Name}}Output struct {
     {{range .Out}}{{.Name}} {{.Type}}
     {{end}}

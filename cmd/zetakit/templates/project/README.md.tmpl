@@ -237,7 +237,7 @@ Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关�
 
 用 `zetakit add module inventory --empty` 创建空服务，跳过示例 RPC 和存储。保留 `service InventoryService {}` 时，生成器继续维护 Fx 和空权限表。添加首个 RPC 时声明 `(zetakit.v1.method)` 并执行 `make generate`。
 
-已有 RPC 且未托管的无注解服务保持手写模式。整个服务启用注解后，生成器只支持同模块 v1 下的顶层扁平标量消息和一元 RPC。流式方法、嵌套消息、枚举、列表、映射、oneof 和显式 optional 会报错。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
+已有 RPC 且未托管的无注解服务保持手写模式。生成器支持本模块 v1 包的顶层消息和一元 RPC。请求使用标量字段。响应还支持 `repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。已有项目先备份并迁移定制过的入站文件，使用 `zetakit generate --dry-run` 检查冲突。生成器会拒绝覆盖手改的受管文件。
 
 ## 添加下游客户端
 
@@ -266,7 +266,7 @@ clients:
 
 按用例注入 `outbound.InventoryGetter` 或 `outbound.InventoryWriter`。查询调用 `reader.Get(ctx, outbound.InventoryGetInput{ID: id})`。其他方法使用服务名加方法名和 `Port` 后缀，例如 `InventoryListPort`。DTO 的服务名前缀避免多个下游同名方法发生冲突。
 
-复杂消息、枚举、列表、显式可选字段和流式方法保留原生客户端，在独立手写文件中实现映射。生成器拒绝覆盖改过的出站生成文件。删除或修改方法后运行 `make check` 定位需要同步修改的调用方。使用注解的服务端仍需实现用例逻辑。
+响应中的单层列表按上述规则生成出站端口和转换代码。其他复杂消息、枚举、显式可选字段和流式方法保留原生客户端，在独立手写文件中实现映射。生成器拒绝覆盖改过的出站生成文件。删除或修改方法后运行 `make check` 定位需要同步修改的调用方。使用注解的服务端仍需实现用例逻辑。
 
 - 独立服务在调用方 YAML 的 `clients` 声明远程下游，保留 `# zetakit:clients`。客户端不会挂载下游路由。
 - Server 复用 `modules` 提供的客户端。仅调用而不公开的远程目标放入 `clients`。同一目标不可重复配置。

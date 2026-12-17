@@ -117,7 +117,7 @@ C 端登录后可进入详情用例，用例仍须按可信用户 ID 限制可�
 
 ## 生成与兼容性
 
-- 注解生成支持本模块 v1 包内的顶层扁平标量请求和响应、一元 RPC。枚举、消息字段、列表、map、oneof、显式 optional 和流式方法超出当前入站生成范围。需要这些能力时先设计手写契约边界，避免在已托管的服务里混用两种模式。
+- 生成器支持本模块 v1 包的顶层消息和一元 RPC。请求使用标量字段。响应还支持 `repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。
 - 保持字段编号、类型和含义兼容。删除已发布字段时保留原编号和名称为 `reserved`。评估 JSON 字段名和已有客户端，按项目发布基线执行 Buf 兼容性检查。权限收紧或放宽也要单独评审，协议兼容性检查不能证明授权正确。
 - 在模块根执行 `make generate`。Buf 更新 `gen/go`，ZetaKit 同步 `ports/inbound`、`adapters/inbound/connect/handler.go`、`application/permission/permission.go`、`adapters/inbound/permission.go` 和 `internal/bootstrap/<模块>/inbound.gen.go`。检查策略及映射差异，禁止直接编辑带生成标记的文件。
 - 新方法只在缺少实现时生成用例骨架，未实现时返回 `FailedPrecondition`。空响应的用例只返回 `error`。手动补业务逻辑、资源授权和测试。调整字段后手动迁移已有实现和调用方。跨模块客户端按[装配指南](runtime.md#跨模块协作)声明一次。

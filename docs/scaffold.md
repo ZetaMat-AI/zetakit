@@ -101,7 +101,7 @@ curl -fsS "$base/Exists" -H 'Content-Type: application/json' -d '{"id":"001"}'
 
 ### 生成边界
 
-- 入站生成支持同模块 v1 包内的顶层扁平标量消息和一元 RPC。嵌套消息、枚举、列表、map、oneof、显式 optional 和流式 RPC 超出当前生成范围。已有 RPC 且未托管的无注解服务可以继续手写。
+- 生成器支持本模块 v1 包的顶层消息和一元 RPC。请求使用标量字段。响应还支持 `repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。已有 RPC 且未托管的无注解服务可以继续手写。
 - 显式声明 `service InventoryService {}` 时，生成器维护 Handler、空权限表、入站端口和 Fx 装配。删除最后一个 RPC 时保留对应的 service 声明，移除未使用的导入和服务授权。首个 RPC 要声明 `(zetakit.v1.method)`。每次修改后执行 `make generate`。
 - 用例文件只在缺失时创建。调整签名后手动迁移已有实现和调用方。不要直接修改带生成标记的文件。
 - 删除 RPC、改名或切换读写侧后，先用 `zetakit generate --dry-run` 预览，再执行 `make generate`。生成器比对新旧入站接口，只删除已移除方法对应、且内容与 `zetakit.lock` 基线一致的业务骨架，包括默认的 `put.go` 和 `get.go`。没有可核对的旧接口时不推测文件归属。

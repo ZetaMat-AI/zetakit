@@ -30,8 +30,15 @@ func (a *{{$.Title}}) {{.Name}}(ctx context.Context, in outbound.{{.Type}}Input)
     if err != nil {
         return outbound.{{.Type}}Output{}, connecterr.FromConnect(err)
     }
-    return outbound.{{.Type}}Output{
-        {{range .Out}}{{.Name}}: resp.Get{{.Wire}}(),
-        {{end}}}, nil
+    {{if .HasItems}}out :={{else}}return{{end}} outbound.{{.Type}}Output{
+        {{range .Out}}{{.Name}}: {{if .Item}}make([]outbound.{{$.Title}}{{.Item.Type}}, len(resp.Get{{.Wire}}())){{else}}resp.Get{{.Wire}}(){{end}},
+        {{end}}}{{if .HasItems}}
+    {{range $f := .Out}}{{with .Item}}
+    for i{{if .Fields}}, item{{end}} := range resp.Get{{$f.Wire}}() {
+        out.{{$f.Name}}[i] = outbound.{{$.Title}}{{.Type}}{
+            {{range .Fields}}{{.Name}}: item.Get{{.Wire}}(),
+            {{end}}}
+    }
+    {{end}}{{end}}return out{{end}}, nil
 }
 {{end}}{{end}}

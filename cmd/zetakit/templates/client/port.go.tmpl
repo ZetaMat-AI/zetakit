@@ -10,9 +10,15 @@ type {{.Type}}Input struct {{if .In}}{
     {{end}}
 }{{else}}{}{{end}}
 
+{{range .Out}}{{with .Item}}{{if .Declare}}
+type {{$.Title}}{{.Type}} struct {
+    {{range .Fields}}{{.Name}} {{.Type}}
+    {{end}}
+}
+{{end}}{{end}}{{end -}}
 // {{.Type}}Output contains the response fields for {{$.Title}}.{{.Name}}.
 type {{.Type}}Output struct {{if .Out}}{
-    {{range .Out}}{{.Name}} {{.Type}}
+    {{range .Out}}{{.Name}} {{if .Item}}[]{{$.Title}}{{.Item.Type}}{{else}}{{.Type}}{{end}}
     {{end}}
 }{{else}}{}{{end}}
 

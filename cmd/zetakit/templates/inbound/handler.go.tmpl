@@ -28,8 +28,15 @@ func (h *Handler) {{.Name}}(ctx context.Context, req *v1.{{.Input}}) (*v1.{{.Out
     if err != nil {
         return nil, err
     }
-    return &v1.{{.Output}}{ {{range .Out}}
-        {{.Wire}}: out.{{.Name}},{{end}}{{if .Out}}
-    {{end}}}, nil
+    {{if .HasItems}}resp :={{else}}return{{end}} &v1.{{.Output}}{ {{range .Out}}
+        {{.Wire}}: {{if .Item}}make([]*v1.{{.Item.Type}}, len(out.{{.Name}})){{else}}out.{{.Name}}{{end}},{{end}}{{if .Out}}
+    {{end}}}{{if .HasItems}}
+    {{range $f := .Out}}{{with .Item}}
+    for i{{if .Fields}}, item{{end}} := range out.{{$f.Name}} {
+        resp.{{$f.Wire}}[i] = &v1.{{.Type}}{
+            {{range .Fields}}{{.Wire}}: item.{{.Name}},
+            {{end}}}
+    }
+    {{end}}{{end}}return resp{{end}}, nil
 }
 {{end}}
