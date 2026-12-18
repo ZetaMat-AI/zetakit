@@ -24,7 +24,13 @@ func New{{.Title}}(client pb.{{.Title}}ServiceClient) *{{.Title}} {
 {{range .Methods}}
 // {{.Name}} translates the request, response and downstream errors.
 func (a *{{$.Title}}) {{.Name}}(ctx context.Context, in outbound.{{.Type}}Input) (outbound.{{.Type}}Output, error) {
-    {{if .HasInputItems}}req := &v1.{{.Input}}{
+    {{if .Mapping}}
+    resp, err := a.client.{{.Name}}(ctx, {{.Mapping.InputFunc}}(in))
+    if err != nil {
+        return outbound.{{.Type}}Output{}, connecterr.FromConnect(err)
+    }
+    return {{.Mapping.OutputFunc}}(resp), nil
+    {{else}}{{if .HasInputItems}}req := &v1.{{.Input}}{
         {{range .In}}{{.Wire}}: {{if .Item}}make([]*v1.{{.Item.Type}}, len(in.{{.Name}})){{else}}in.{{.Name}}{{end}},
         {{end}}}
     {{range $f := .In}}{{with .Item}}
@@ -48,6 +54,7 @@ func (a *{{$.Title}}) {{.Name}}(ctx context.Context, in outbound.{{.Type}}Input)
             {{range .Fields}}{{.Name}}: item.Get{{.Wire}}(),
             {{end}}}
     }
-    {{end}}{{end}}return out{{end}}, nil
+    {{end}}{{end}}return out{{end}}, nil{{end}}
 }
+{{with .Mapping}}{{.Converters}}{{end}}
 {{end}}{{end}}

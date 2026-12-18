@@ -4,6 +4,7 @@ package outbound
 {{if .Methods}}
 import "context"
 {{range .Methods}}
+{{if .Mapping}}{{.Mapping.DTOs}}{{else}}
 // {{.Type}}Input contains the request fields for {{$.Title}}.{{.Name}}.
 type {{.Type}}Input struct {{if .In}}{
     {{range .In}}{{.Name}} {{if .Item}}[]{{$.Title}}{{.Item.Type}}{{else}}{{.Type}}{{end}}
@@ -22,6 +23,7 @@ type {{.Type}}Output struct {{if .Out}}{
     {{end}}
 }{{else}}{}{{end}}
 
+{{end}}
 // {{.Port}} exposes only {{$.Title}}.{{.Name}}.
 type {{.Port}} interface {
     {{.Name}}(context.Context, {{.Type}}Input) ({{.Type}}Output, error)

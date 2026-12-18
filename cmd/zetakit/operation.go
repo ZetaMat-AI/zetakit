@@ -228,7 +228,7 @@ func operations(module, name string, svc *protogen.Service, opts []*descriptorpb
 		a := annotations[i]
 		spec, ok := describe(module, name, rpc)
 		if !ok {
-			return nil, fmt.Errorf("%s: annotated methods require local unary RPCs with scalar fields or lists of scalars or flat local messages", rpc.Desc.FullName())
+			return nil, fmt.Errorf("%s: annotated methods require local unary RPCs with local field types and unique Go field names", rpc.Desc.FullName())
 		}
 		if err := items.declare(spec); err != nil {
 			return nil, err

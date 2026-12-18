@@ -5,6 +5,7 @@ package inbound
 import "context"
 {{end}}
 {{range .Methods}}
+{{if .Mapping}}{{.Mapping.DTOs}}{{else}}
 type {{.Name}}Input struct {
     {{range .In}}{{.Name}} {{.Type}}
     {{end}}
@@ -20,6 +21,7 @@ type {{.Name}}Output struct {
     {{range .Out}}{{.Name}} {{.Type}}
     {{end}}
 }
+{{end}}
 {{end}}
 type {{.Port}} interface {
     {{.Name}}(context.Context, {{.Name}}Input) {{if .Out}}({{.Name}}Output, error){{else}}error{{end}}

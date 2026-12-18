@@ -28,6 +28,7 @@ type listItem struct {
 type method struct {
 	Name, Type, Port, Input, Output string
 	In, Out                         []field
+	Mapping                         *mapping
 }
 
 func (m method) AllFields() []field {
@@ -131,7 +132,8 @@ func readServices(dir string, p project, targets map[string]bool) (map[string]co
 	return services, nil
 }
 
-// Requests and responses allow one level of lists. Their elements must be flat.
+// Keep the original inline mappings for scalar and flat-list RPCs.
+// Richer messages share typed conversion helpers across all RPCs in the service.
 func messageFields(msg *protogen.Message, allowLists bool) ([]field, bool) {
 	var fields []field
 	seen := map[string]bool{}
@@ -153,37 +155,18 @@ func messageFields(msg *protogen.Message, allowLists bool) ([]field, bool) {
 			}
 			typ = f.Message.GoIdent.GoName
 			item = &listItem{Type: typ, Fields: children}
-		case protoreflect.StringKind:
-			typ = "string"
-		case protoreflect.BoolKind:
-			typ = "bool"
-		case protoreflect.BytesKind:
-			typ = "[]byte"
-		case protoreflect.FloatKind:
-			typ = "float32"
-		case protoreflect.DoubleKind:
-			typ = "float64"
-		case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
-			typ = "int32"
-		case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-			typ = "int64"
-		case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
-			typ = "uint32"
-		case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-			typ = "uint64"
-		default:
+		case protoreflect.EnumKind:
 			return nil, false
+		default:
+			typ = scalarType(d.Kind())
+			if typ == "" {
+				return nil, false
+			}
 		}
 		if d.IsList() {
 			typ = "[]" + typ
 		}
-		name := f.GoName
-		for _, suffix := range []string{"Id", "Url", "Http", "Rpc"} {
-			if strings.HasSuffix(name, suffix) {
-				name = strings.TrimSuffix(name, suffix) + strings.ToUpper(suffix)
-				break
-			}
-		}
+		name := portField(f.GoName)
 		if seen[name] {
 			return nil, false
 		}
@@ -200,11 +183,19 @@ func localMessage(msg *protogen.Message, path protogen.GoImportPath) bool {
 // Each list element has its own DTO named after its Proto message. Declare
 // it once per service, even when commands and queries share the message.
 type itemNames struct {
-	reserved map[string]bool
-	declared map[string]bool
+	reserved  map[string]bool
+	declared  map[string]bool
+	inbound   bool
+	prefix    string
+	unions    map[*protogen.Oneof]bool
+	generated map[string]bool
 }
 
 func newItemNames(svc *protogen.Service, inbound bool) itemNames {
+	prefix := ""
+	if !inbound {
+		prefix = strings.TrimSuffix(svc.GoName, "Service")
+	}
 	reserved := map[string]bool{"Commands": inbound, "Queries": inbound}
 	for _, rpc := range svc.Methods {
 		name := rpc.GoName
@@ -212,13 +203,23 @@ func newItemNames(svc *protogen.Service, inbound bool) itemNames {
 		if inbound {
 			reserved[inboundPort(name)] = true
 		} else {
-			reserved[strings.TrimPrefix(portName(svc.GoName, name), svc.GoName)] = true
+			reserved[strings.TrimPrefix(portName(prefix, name), prefix)] = true
 		}
 	}
-	return itemNames{reserved: reserved, declared: make(map[string]bool)}
+	return itemNames{
+		reserved:  reserved,
+		declared:  make(map[string]bool),
+		inbound:   inbound,
+		prefix:    prefix,
+		unions:    make(map[*protogen.Oneof]bool),
+		generated: make(map[string]bool),
+	}
 }
 
 func (names itemNames) declare(m method) error {
+	if m.Mapping != nil {
+		return names.mapMethod(m)
+	}
 	for _, f := range m.AllFields() {
 		if f.Item == nil {
 			continue
@@ -245,15 +246,18 @@ func describe(module, target string, m *protogen.Method) (method, bool) {
 	if !localMessage(m.Input, path) || !localMessage(m.Output, path) {
 		return spec, false
 	}
-	in, ok := messageFields(m.Input, true)
-	if !ok {
+	in, simpleIn := messageFields(m.Input, true)
+	out, simpleOut := messageFields(m.Output, true)
+	if simpleIn && simpleOut {
+		spec.In, spec.Out = in, out
+		return spec, true
+	}
+	seen := make(map[*protogen.Message]bool)
+	if !localGraph(m.Input, path, seen) || !localGraph(m.Output, path, seen) {
 		return spec, false
 	}
-	out, ok := messageFields(m.Output, true)
-	if !ok {
-		return spec, false
-	}
-	spec.In, spec.Out = in, out
+	spec.Mapping = &mapping{request: m.Input, response: m.Output}
+	spec.In, spec.Out = portFields(m.Input, ""), portFields(m.Output, "")
 	return spec, true
 }
 

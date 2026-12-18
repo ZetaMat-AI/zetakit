@@ -117,7 +117,8 @@ C 端登录后可进入详情用例，用例仍须按可信用户 ID 限制可�
 
 ## 生成与兼容性
 
-- 生成器支持本模块 v1 包的顶层消息和一元 RPC。请求和响应均支持标量、`repeated` 标量和由标量组成的本模块顶层消息。列表项按 Proto 消息名生成独立 DTO，出站端口另加模块名前缀。枚举、单值消息字段、多层列表、map、oneof、显式 optional 和流式方法仍需手写边界。
+- ZetaKit 为本模块 v1 包的顶层一元 RPC 生成端口和双向适配器。字段支持标量、枚举、显式 `optional`、`map`、`oneof`、单值及嵌套消息、递归消息和 `repeated`。消息和枚举应位于同一 Go 包，跨包字段和流式 RPC 仍需手写边界。
+- 端口中的枚举使用 `int32` 保留未知数值，在 Proto 声明允许范围。可选标量用指针区分缺省和零值，`bytes` 以 nil 表示缺省。单值消息映射为 `*T`，消息列表沿用 `[]T`，空指针元素映射为零值。消息值映射表使用 `map[K]*T`。每个 `oneof` 生成封闭接口及各分支的包装类型，nil 表示未选择。出站 DTO 另加模块名前缀。
 - 保持字段编号、类型和含义兼容。删除已发布字段时保留原编号和名称为 `reserved`。评估 JSON 字段名和已有客户端，按项目发布基线执行 Buf 兼容性检查。权限收紧或放宽也要单独评审，协议兼容性检查不能证明授权正确。
 - 在模块根执行 `make generate`。Buf 更新 `gen/go`，ZetaKit 同步 `ports/inbound`、`adapters/inbound/connect/handler.go`、`application/permission/permission.go`、`adapters/inbound/permission.go` 和 `internal/bootstrap/<模块>/inbound.gen.go`。检查策略及映射差异，禁止直接编辑带生成标记的文件。
 - 新方法只在缺少实现时生成用例骨架，未实现时返回 `FailedPrecondition`。空响应的用例只返回 `error`。手动补业务逻辑、资源授权和测试。调整字段后手动迁移已有实现和调用方。跨模块客户端按[装配指南](runtime.md#跨模块协作)声明一次。

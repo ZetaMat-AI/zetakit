@@ -94,3 +94,85 @@ func TestDescribeRPC(t *testing.T) {
 		})
 	}
 }
+
+// TestCompositeRPC exercises the same graph on both sides of the hexagonal boundary.
+func TestCompositeRPC(t *testing.T) {
+	const schema = `
+	file_to_generate: "inventory.proto"
+	proto_file: {
+		name: "inventory.proto"
+		package: "inventory.v1"
+		syntax: "proto3"
+		options: { go_package: "example.com/shop/gen/go/inventory/v1" }
+		message_type: {
+			name: "Node"
+			oneof_decl: { name: "choice" }
+			oneof_decl: { name: "_state" }
+			enum_type: { name: "State" value: { name: "UNSPECIFIED" number: 0 } }
+			nested_type: {
+				name: "LabelsEntry"
+				options: { map_entry: true }
+				field: { name: "key" number: 1 type: TYPE_STRING }
+				field: { name: "value" number: 2 type: TYPE_ENUM type_name: ".inventory.v1.Node.State" }
+			}
+			nested_type: {
+				name: "Child"
+				field: { name: "parent" number: 1 type: TYPE_MESSAGE type_name: ".inventory.v1.Node" }
+			}
+			field: { name: "state" number: 1 type: TYPE_ENUM type_name: ".inventory.v1.Node.State" oneof_index: 1 proto3_optional: true }
+			field: { name: "labels" number: 2 type: TYPE_MESSAGE type_name: ".inventory.v1.Node.LabelsEntry" label: LABEL_REPEATED }
+			field: { name: "children" number: 3 type: TYPE_MESSAGE type_name: ".inventory.v1.Node.Child" label: LABEL_REPEATED }
+			field: { name: "count" number: 4 type: TYPE_INT32 oneof_index: 0 }
+			field: { name: "entry" number: 5 type: TYPE_MESSAGE type_name: ".inventory.v1.Node.Child" oneof_index: 0 }
+		}
+		service: {
+			name: "InventoryService"
+			method: { name: "Get" input_type: ".inventory.v1.Node" output_type: ".inventory.v1.Node" }
+			method: { name: "Put" input_type: ".inventory.v1.Node" output_type: ".inventory.v1.Node" }
+		}
+	}`
+	req := new(pluginpb.CodeGeneratorRequest)
+	if err := prototext.Unmarshal([]byte(schema), req); err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := (protogen.Options{}).New(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := plugin.Files[0].Services[0]
+	for _, inbound := range []bool{true, false} {
+		names := newItemNames(svc, inbound)
+		var dto, conversions strings.Builder
+		for _, rpc := range svc.Methods {
+			spec, ok := describe("example.com/shop", "inventory", rpc)
+			if !ok || spec.Mapping == nil {
+				t.Fatalf("missing mapping for %s", rpc.GoName)
+			}
+			if err := names.declare(spec); err != nil {
+				t.Fatal(err)
+			}
+			dto.WriteString(spec.Mapping.DTOs)
+			conversions.WriteString(spec.Mapping.Converters)
+		}
+		prefix := names.prefix
+		for _, want := range []string{
+			"State *int32", "Labels map[string]int32", "Children []" + prefix + "Node_Child",
+			"Parent *" + prefix + "Node", "type " + prefix + "Node_ChoiceVariant interface",
+		} {
+			if !strings.Contains(dto.String(), want) {
+				t.Fatalf("missing %s in %s", want, dto.String())
+			}
+		}
+		for _, direction := range []string{"encode", "decode"} {
+			name := "func " + direction + "Message" + prefix + "Node("
+			if strings.Count(conversions.String(), name) != 1 {
+				t.Fatalf("expected exactly one %s", name)
+			}
+		}
+		for _, want := range []string{"(*int32)(src.State)", "(*v1.Node_State)(src.State)", "switch value := src.Choice.(type)", "v1.Node_State(src.Labels[i])"} {
+			if !strings.Contains(conversions.String(), want) {
+				t.Fatalf("missing %s", want)
+			}
+		}
+	}
+}
