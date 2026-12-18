@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [本地文件](#在生成项目中启用) · [Nacos 配置](#改用-nacos) · [故障排查](#故障排查) · [独立使用](#在其他-go-项目中使用) · [服务注册与发现](discovery.md)
 
-每个进程先从本地 YAML 读取启动参数，再按需绑定一份运行时文档。ZetaKit CLI `v1.7.0` 生成的项目已包含两种配置源和 Fx 生命周期钩子。`config_center.enabled` 与 `registry.enabled` 默认都为 `false`，可以分别启用。
+每个进程先从本地 YAML 读取启动参数，再按需绑定一份运行时文档。ZetaKit CLI `v1.7.1` 生成的项目已包含两种配置源和 Fx 生命周期钩子。`config_center.enabled` 与 `registry.enabled` 默认都为 `false`，可以分别启用。
 
 | 配置 | 读取时机 | 管理的内容 |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ config_center:
 
 ## 在其他 Go 项目中使用
 
-[configcenter](../configcenter) 只依赖标准库。要使用 Nacos，再引入独立的 [contrib/nacos](../contrib/nacos) 模块。CLI `v1.7.0` 的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)已声明核心模块 `v1.3.0` 和适配器 `v0.1.0`。以下代码适用于已有项目，`Settings` 和整份文档的解码校验函数由应用提供。
+[configcenter](../configcenter) 只依赖标准库。要使用 Nacos，再引入独立的 [contrib/nacos](../contrib/nacos) 模块。CLI `v1.7.1` 的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)已声明核心模块 `v1.3.0` 和适配器 `v0.1.0`。以下代码适用于已有项目，`Settings` 和整份文档的解码校验函数由应用提供。
 
 ```go
 import (

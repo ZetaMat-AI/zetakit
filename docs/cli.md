@@ -2,9 +2,9 @@
 
 [返回首页](../README.md) · [命令](#命令与参数) · [生成规则](#生成器会修改哪些文件) · [Make 与 Just](#make-与-just) · [诊断](#检查和排障) · [升级](#升级已有项目) · [本地源码](#使用本地源码)
 
-本页对应 `v1.7.0`。第一次使用请先[创建 shop](../README.md#创建第一个服务)。下文以该项目为例，命令按任务独立列出。已经创建过的模块不用重复添加。
+本页对应 `v1.7.1`。第一次使用请先[创建 shop](../README.md#创建第一个服务)。下文以该项目为例，命令按任务独立列出。已经创建过的模块不用重复添加。
 
-> `v1.7.0` 发布包生成的项目 README 中，部分字段限制和顶层 `clients` 示例沿用了旧格式。当前的[字段映射](scaffold.md#生成边界)支持复合类型，客户端依赖存放在 [`modules.<调用方>.clients`](scaffold.md#项目清单与锁文件)。
+> **从 `v1.7.0` 升级**　`v1.7.1` 更新了生成项目的 README，补齐[复合字段映射](scaffold.md#生成边界)、[跨模块调用](scaffold.md#跨模块调用)和本地源码模式示例。新项目运行 `zetakit init` 即可获得新版文档。已有项目先运行 `zetakit upgrade --dry-run`，再按[升级步骤](#升级已有项目)审核补丁。手动改过的 README 会列入 `Review manually`，需自行合并。
 
 ## 命令与参数
 
@@ -194,7 +194,7 @@ zetakit add client inventory --to order
 
 CLI、项目模板和运行时依赖分开升级。更新 CLI 后，现有项目仍使用它自己的 `go.mod`、启动配置和文件基线。
 
-1. 保存当前变更，记录原 CLI 版本。阅读[版本记录](https://github.com/ZetaMat-AI/zetakit/releases)，安装目标版本并确认 `zetakit version`。
+1. 保存当前变更，记录原 CLI 版本。阅读[版本标签](https://github.com/ZetaMat-AI/zetakit/tags)，安装目标版本并确认 `zetakit version`。
 2. 在可信项目根目录运行预览。预览只打印迁移说明和拟议差异。
 
 ```sh

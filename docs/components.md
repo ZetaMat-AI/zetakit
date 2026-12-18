@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [业务错误](#自定义业务错误) · [Echo 示例](#统一-json-响应) · [RPC 错误](#connect-和-grpc) · [参数校验](#请求参数校验) · [翻译](#中英文响应) · [服务端](#把-connect-服务挂载到-echo) · [日志](#请求-id-与日志) · [客户端](#选择客户端) · [JWT](#jwt-验签) · [鉴权](#connect-与-echo-鉴权)
 
-本页使用 Go 1.27+ 和 ZetaKit `v1.7.0`。已有项目可直接导入 `github.com/ZetaMat-AI/zetakit/<包名>`，无需生成项目。示例使用 Echo v5 和 Connect v2。
+本页使用 Go 1.27+ 和 ZetaKit `v1.7.1`。已有项目可直接导入 `github.com/ZetaMat-AI/zetakit/<包名>`，无需生成项目。示例使用 Echo v5 和 Connect v2。
 
 | 接入位置 | 选用组件 | 用途 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ var ErrUserNotFound = apperr.New(
 
 ```sh
 go mod init example.com/echo-demo
-go get github.com/ZetaMat-AI/zetakit/httpjson@v1.7.0
+go get github.com/ZetaMat-AI/zetakit/httpjson@v1.7.1
 ```
 
 将下面的程序保存为 `main.go`。已有 Echo 服务只需在创建路由器前配置一次 `httpjson.ConfigureEcho`。
@@ -129,7 +129,7 @@ server := connect.NewServer(
 运行[完整示例](../examples/lookup/main.go)可查看进程内调用的结果。第一个用户存在，第二次调用收到 `not_found`，并且客户端识别出了已注册的业务码。
 
 ```sh
-go run github.com/ZetaMat-AI/zetakit/examples/lookup@v1.7.0
+go run github.com/ZetaMat-AI/zetakit/examples/lookup@v1.7.1
 ```
 
 ```text

@@ -19,7 +19,7 @@
 
 ```sh
 go mod init example.com/item
-go get github.com/ZetaMat-AI/zetakit/aggregate@v1.7.0 github.com/ZetaMat-AI/zetakit/event@v1.7.0
+go get github.com/ZetaMat-AI/zetakit/aggregate@v1.7.1 github.com/ZetaMat-AI/zetakit/event@v1.7.1
 ```
 
 `Item` 将 `aggregate.Root[string]` 保存在私有字段中，只有领域方法能记录事件。`string` 是业务 ID 的类型。连续两次改成同一个名称，只有第一次会产生事件。

@@ -10,7 +10,7 @@
 
 ```sh
 go mod init example.com/sets
-go get github.com/ZetaMat-AI/zetakit/set@v1.7.0 github.com/ZetaMat-AI/zetakit/ipset@v1.7.0
+go get github.com/ZetaMat-AI/zetakit/set@v1.7.1 github.com/ZetaMat-AI/zetakit/ipset@v1.7.1
 ```
 
 将以下代码保存为 `main.go`，执行 `go run .`。

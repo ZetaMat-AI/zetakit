@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [本地验证](#本地验证) · [Nacos 注册与订阅](#nacos-注册与订阅) · [路由与选址](#路由与选址) · [故障排查](#故障排查) · [已有项目](#已有项目) · [配置中心](configuration.md)
 
-ZetaKit CLI `v1.7.0` 生成的项目默认关闭 `registry.enabled`。同进程的 `local` 模块直接通过 Connect 调用。远程模块默认连接固定的 `endpoint`，需要按服务名查找实例时才启用注册中心。
+ZetaKit CLI `v1.7.1` 生成的项目默认关闭 `registry.enabled`。同进程的 `local` 模块直接通过 Connect 调用。远程模块默认连接固定的 `endpoint`，需要按服务名查找实例时才启用注册中心。
 
 ## 选择发现方式
 
@@ -152,7 +152,7 @@ go run ./cmd/gateway -config configs/gateway.nacos.yaml
 
 ## 已有项目
 
-[registry.Registrar](../registry/registry.go) 负责注册和注销，`registry.Discovery` 提供一次查询和持续订阅。核心包不引入 Nacos SDK。CLI `v1.7.0` 的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)默认依赖 ZetaKit `v1.3.0` 和 [contrib/nacos](../contrib/nacos/go.mod) `v0.1.0`。已有项目仅在使用 Nacos 时需要后者。
+[registry.Registrar](../registry/registry.go) 负责注册和注销，`registry.Discovery` 提供一次查询和持续订阅。核心包不引入 Nacos SDK。CLI `v1.7.1` 的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)默认依赖 ZetaKit `v1.3.0` 和 [contrib/nacos](../contrib/nacos/go.mod) `v0.1.0`。已有项目仅在使用 Nacos 时需要后者。
 
 下面的函数返回已启动的发现客户端。应用在初始化时调用一次，把 `client.Connect` 传给生成的客户端构造函数，如 `inventoryv1connect.NewInventoryServiceClient(client.Connect)`。示例中的两个域名需要替换为真实服务地址。
 

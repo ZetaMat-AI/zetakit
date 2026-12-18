@@ -15,13 +15,13 @@
 
 ## Store 和 Indexer
 
-如果在 [`shop` 项目](../README.md#创建第一个服务)中接入，直接在模块根执行 `go get github.com/ZetaMat-AI/zetakit/cache@v1.7.0`。该命令会将整个 ZetaKit 核心模块升级到 `v1.7.0`，请审查 `go.mod` 和 `go.sum` 的变化并运行项目检查。
+如果在 [`shop` 项目](../README.md#创建第一个服务)中接入，直接在模块根执行 `go get github.com/ZetaMat-AI/zetakit/cache@v1.7.1`。该命令会将整个 ZetaKit 核心模块升级到 `v1.7.1`，请审查 `go.mod` 和 `go.sum` 的变化并运行项目检查。
 
 以下示例按工具 ID 存储对象，并按所属服务建立索引。在空目录准备 Go 模块，把代码保存为 `main.go`，运行 `go run .`。
 
 ```sh
 go mod init example.com/tools
-go get github.com/ZetaMat-AI/zetakit/cache@v1.7.0
+go get github.com/ZetaMat-AI/zetakit/cache@v1.7.1
 ```
 
 ```go

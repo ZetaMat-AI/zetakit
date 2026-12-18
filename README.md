@@ -1,7 +1,7 @@
 # ZetaKit
 
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](go.mod)
-[![Release](https://img.shields.io/github/v/release/ZetaMat-AI/zetakit)](https://github.com/ZetaMat-AI/zetakit/releases/latest)
+[![ZetaKit v1.7.1](https://img.shields.io/badge/ZetaKit-v1.7.1-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.7.1)
 
 ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 定义 RPC、参数校验和访问权限，CLI 生成服务入口、客户端、Go 接口、协议转换和 Fx 装配。你在用例中实现业务规则，决定如何存储数据和调用下游。
 
@@ -14,7 +14,7 @@ ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 
 | 从零搭建 API | 按下文创建 `shop`，先跑通 `Put` 和 `Get`，再实现 `BatchGet` |
 | 在生成的项目里开发 | [新增 RPC、权限、存储和跨模块用例](docs/scaffold.md) · [命令、生成规则与升级](docs/cli.md) |
 | 给已有 Go 项目加一项能力 | [直接导入组件](#已有项目接入)，无需使用脚手架或调整目录结构 |
-| 维护 ZetaKit 本身 | [从源码构建与测试](#本地开发) · [版本记录](https://github.com/ZetaMat-AI/zetakit/releases) |
+| 维护 ZetaKit 本身 | [从源码构建与测试](#本地开发) · [版本标签](https://github.com/ZetaMat-AI/zetakit/tags) |
 
 ## 创建第一个服务
 
@@ -27,13 +27,13 @@ ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 
 ```sh
 go version
 buf --version
-go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.7.0
+go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.7.1
 bin=$(go env GOBIN)
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 zetakit version
 ```
 
-预期输出为 `zetakit v1.7.0, template 1.3.0`。CLI、项目模板和运行时库分别管理版本。本例生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.3.0` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
+预期输出为 `zetakit v1.7.1, template 1.3.0`。CLI、项目模板和运行时库分别管理版本。本例生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.3.0` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
 
 ### 2. 创建并启动订单服务
 
@@ -291,7 +291,7 @@ curl -fsS -w '\n' http://127.0.0.1:9002/inventory.v1.InventoryService/Get \
 只需 Go 就能运行[通讯录示例](examples/lookup/main.go)。服务端和客户端在同一进程内通信，展示正常返回和跨 RPC 识别业务码。
 
 ```sh
-go run github.com/ZetaMat-AI/zetakit/examples/lookup@v1.7.0
+go run github.com/ZetaMat-AI/zetakit/examples/lookup@v1.7.1
 ```
 
 ```text
@@ -299,7 +299,7 @@ go run github.com/ZetaMat-AI/zetakit/examples/lookup@v1.7.0
 99 not_found USER_NOT_FOUND not found
 ```
 
-第二行的 `not_found` 是错误类别，`USER_NOT_FOUND` 是业务码。在自己的 Go 模块中，用 `go get github.com/ZetaMat-AI/zetakit/apperr@v1.7.0` 引入应用错误，在业务包中定义错误。
+第二行的 `not_found` 是错误类别，`USER_NOT_FOUND` 是业务码。在自己的 Go 模块中，用 `go get github.com/ZetaMat-AI/zetakit/apperr@v1.7.1` 引入应用错误，在业务包中定义错误。
 
 ```go
 import "github.com/ZetaMat-AI/zetakit/apperr"
