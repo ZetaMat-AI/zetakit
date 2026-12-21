@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [本地验证](#本地验证) · [Nacos 注册与订阅](#nacos-注册与订阅) · [路由与选址](#路由与选址) · [故障排查](#故障排查) · [已有项目](#已有项目) · [配置中心](configuration.md)
 
-ZetaKit CLI `v1.7.1` 生成的项目默认关闭 `registry.enabled`。同进程的 `local` 模块直接通过 Connect 调用。远程模块默认连接固定的 `endpoint`，需要按服务名查找实例时才启用注册中心。
+当前模板生成的项目默认关闭 `registry.enabled`。同进程的 `local` 模块直接通过 Connect 调用。远程模块默认连接固定的 `endpoint`，需要按服务名查找实例时才启用注册中心。
 
 ## 选择发现方式
 
@@ -24,7 +24,7 @@ ZetaKit CLI `v1.7.1` 生成的项目默认关闭 `registry.enabled`。同进程�
 
 ```sh
 zetakit add module inventory
-go run ./cmd/inventory
+APP_ENV=local go run ./cmd/inventory
 ```
 
 此时 `configs/inventory.yaml` 的监听地址应为 `127.0.0.1:9002`。若创建顺序不同，以生成的地址为准，同步调整以下配置和验证命令。
@@ -53,8 +53,8 @@ modules:
 在第二个终端进入 `shop`，校验启动参数和依赖关系，再启动网关。
 
 ```sh
-go run ./cmd/gateway -config configs/gateway.static.yaml -check-fx
-go run ./cmd/gateway -config configs/gateway.static.yaml
+APP_ENV=local go run ./cmd/gateway -config configs/gateway.static.yaml -check-fx
+APP_ENV=local go run ./cmd/gateway -config configs/gateway.static.yaml
 ```
 
 在第三个终端经 Gateway 写入，直接从库存服务读回同一条记录，核对实际路由。
@@ -107,11 +107,11 @@ registry:
 需要鉴权时，在两个进程的部署环境中成对注入 `NACOS_USERNAME` 和 `NACOS_PASSWORD`。省略分组和集群时分别使用 `DEFAULT_GROUP` 和 `DEFAULT`。先启动库存服务，随后在另一个终端启动 Gateway。
 
 ```sh
-go run ./cmd/inventory
+APP_ENV=local go run ./cmd/inventory
 ```
 
 ```sh
-go run ./cmd/gateway -config configs/gateway.nacos.yaml
+APP_ENV=local go run ./cmd/gateway -config configs/gateway.nacos.yaml
 ```
 
 在 Nacos 核对 `inventory` 的 IP、端口、分组、集群及健康状态，再重复[上节的读写请求](#本地验证)。在只有一个实例的测试环境中，停止库存进程后等待订阅更新，此时经网关的请求应得到 `Unavailable`。重启库存进程，待实例重新出现再验证写入。
@@ -152,7 +152,7 @@ go run ./cmd/gateway -config configs/gateway.nacos.yaml
 
 ## 已有项目
 
-[registry.Registrar](../registry/registry.go) 负责注册和注销，`registry.Discovery` 提供一次查询和持续订阅。核心包不引入 Nacos SDK。CLI `v1.7.1` 的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)默认依赖 ZetaKit `v1.3.0` 和 [contrib/nacos](../contrib/nacos/go.mod) `v0.1.0`。已有项目仅在使用 Nacos 时需要后者。
+[registry.Registrar](../registry/registry.go) 负责注册和注销，`registry.Discovery` 提供一次查询和持续订阅。核心包不引入 Nacos SDK。当前源码的[项目模板](../cmd/zetakit/templates/project/go.mod.tmpl)默认依赖 ZetaKit `v1.7.1` 和 [contrib/nacos](../contrib/nacos/go.mod) `v0.1.0`。已有项目仅在使用 Nacos 时需要后者。
 
 下面的函数返回已启动的发现客户端。应用在初始化时调用一次，把 `client.Connect` 传给生成的客户端构造函数，如 `inventoryv1connect.NewInventoryServiceClient(client.Connect)`。示例中的两个域名需要替换为真实服务地址。
 

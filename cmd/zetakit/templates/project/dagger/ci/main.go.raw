@@ -9,14 +9,17 @@ import (
 
 type ProjectChecks struct {
 	Source *dagger.Directory
+	AppEnv string
 }
 
 func New(
 	// +defaultPath="/"
 	// +ignore=["**/.git","**/.idea","**/.env*","**/node_modules","dagger/ci","**/*.pem","**/*.key"]
 	source *dagger.Directory,
+	// +optional
+	appEnv string,
 ) *ProjectChecks {
-	return &ProjectChecks{Source: source}
+	return &ProjectChecks{Source: source, AppEnv: appEnv}
 }
 
 // Architecture checks import boundaries and transitive dependencies.
@@ -40,6 +43,7 @@ func (m *ProjectChecks) run(ctx context.Context, pkg string) error {
 		}).
 		WithMountedCache("/go/pkg/mod", dag.CacheVolume("project-checks-mod")).
 		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("project-checks-build")).
+		WithEnvVariable("APP_ENV", m.AppEnv).
 		WithEnvVariable("GOFLAGS", "-mod=readonly").
 		WithExec([]string{"go", "run", pkg}).
 		Sync(ctx)

@@ -116,7 +116,7 @@ func addModule(dir, name string, dry, empty bool) error {
 	if dry {
 		return nil
 	}
-	fmt.Printf("Registered %s in server and gateway. Standalone: go run ./cmd/%s (127.0.0.1:%d)\n", name, name, p.Port)
+	fmt.Printf("Registered %s in server and gateway. Local standalone: APP_ENV=local go run ./cmd/%s (127.0.0.1:%d)\n", name, name, p.Port)
 	if !empty {
 		fmt.Printf("Connect: /%s.v1.%sService/{Put,Get}\n", name, p.Title)
 	}

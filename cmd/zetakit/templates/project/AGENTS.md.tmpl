@@ -20,6 +20,8 @@
 
 ## 验收
 
-本地编写并运行 `*_test.go`，默认不提交这些文件。新克隆的项目可用 `make generate` 恢复注解模块的权限测试。没有测试文件时明确说明未覆盖的行为。
+手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。没有测试文件时明确说明未覆盖的行为。
+
+只有显式设置 `APP_ENV=local` 才允许关闭鉴权。变量缺失、值未知或处于其他环境时，各服务入口必须配置 `auth.enabled: true` 并通过 `Extensions` 注入 `auth.Authenticator`，否则启动和 Fx 检查都会失败。
 
 只修改任务涉及的源码和配置。保留已有改动，不手改生成物。交付前执行 `make check`，涉及契约或装配时另跑 `make doctor`，说明已验证的行为和未覆盖范围。

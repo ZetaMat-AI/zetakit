@@ -32,6 +32,13 @@ func main() {
 	}
 }
 
+func cliVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "devel"
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -53,11 +60,7 @@ func run(args []string) error {
 		}
 		return initProject(*dir, project{Module: *module, Local: *local})
 	case "version", "--version":
-		version := "devel"
-		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-			version = info.Main.Version
-		}
-		fmt.Printf("zetakit %s, template %s\n", version, templateVersion)
+		fmt.Printf("zetakit %s, template %s\n", cliVersion(), templateVersion)
 		return nil
 	case "doctor", "upgrade", "generate", "proto-deps":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -137,7 +140,7 @@ func initProject(dir string, p project) error {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".gitignore")); err == nil {
 		delete(files, ".gitignore")
-		log.Print("Keeping existing .gitignore. Check that it excludes *_test.go.")
+		log.Print("Keeping existing .gitignore. Make sure it allows *_test.go in version control.")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -164,7 +167,7 @@ func initProject(dir string, p project) error {
 	}); err != nil {
 		return err
 	}
-	fmt.Printf("Created %s in %s\nRun go run ./cmd/server or zetakit add module order.\n", p.Module, dir)
+	fmt.Printf("Created %s in %s\nLocal quick start: APP_ENV=local go run ./cmd/server or zetakit add module order.\n", p.Module, dir)
 	return nil
 }
 

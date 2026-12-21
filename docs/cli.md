@@ -2,9 +2,9 @@
 
 [返回首页](../README.md) · [命令](#命令与参数) · [生成规则](#生成器会修改哪些文件) · [Make 与 Just](#make-与-just) · [诊断](#检查和排障) · [升级](#升级已有项目) · [本地源码](#使用本地源码)
 
-本页对应 `v1.7.1`。第一次使用请先[创建 shop](../README.md#创建第一个服务)。下文以该项目为例，命令按任务独立列出。已经创建过的模块不用重复添加。
+本页对应 CLI `v1.8.0` 和模板 `1.4.0`。第一次使用请先[创建 shop](../README.md#创建第一个服务)。下文以该项目为例，命令按任务独立列出。已经创建过的模块不用重复添加。
 
-> **从 `v1.7.0` 升级**　`v1.7.1` 更新了生成项目的 README，补齐[复合字段映射](scaffold.md#生成边界)、[跨模块调用](scaffold.md#跨模块调用)和本地源码模式示例。新项目运行 `zetakit init` 即可获得新版文档。已有项目先运行 `zetakit upgrade --dry-run`，再按[升级步骤](#升级已有项目)审核补丁。手动改过的 README 会列入 `Review manually`，需自行合并。
+> 升级到模板 `1.4.0` 时，逐一核对所有入口的鉴权配置，找回旧工作区里未提交的手写测试。`doctor` 分别显示 CLI、内置模板、项目锁定模板和实际运行库（含 `replace`）。新项目默认使用核心库 `v1.7.1`，升级补丁保留已有项目的依赖选择。
 
 ## 命令与参数
 
@@ -32,7 +32,7 @@ zetakit upgrade [-dir .] [--dry-run]
 ```sh
 zetakit init -module example.com/shop -dir shop
 cd shop
-go run ./cmd/server -check-fx
+APP_ENV=local go run ./cmd/server -check-fx
 ```
 
 `init` 写入 Go 模块、Server 与 Gateway、启动配置、Buf 配置、项目指南和检查工具。按 `buf.lock` 导出依赖后执行 `go mod tidy`。已存在的 `.gitignore` 会保留，其他目标文件冲突时停止。对于已有业务项目，先在独立目录创建参考项目，分步接入需要的能力。
@@ -170,9 +170,9 @@ zetakit add client inventory --to order
 1. **只改用例**，先跑 `go test -race -count=1 ./internal/modules/order/...`。看到 `[no test files]` 只说明对应包没有被执行的测试。为业务拒绝、权限、重复请求和成功结果补充断言。
 2. **改 Proto 或依赖装配**，执行 `make generate`、`make check`、`make doctor`。`check` 不触发重新生成。`doctor` 会调用 Buf 将契约输出到临时目录作比对，还会检查注册表、锁定文件和工具，执行项目自己的 Go 检查程序。只在可信项目中运行。
 3. **改启动配置**，先执行 `make fx SERVICE=order` 或 `make fx-all`，然后实际启动服务，核对探针、日志与一次业务调用。Fx 校验不执行数据库连接、注册中心订阅或服务监听。
-4. **需要容器检查**，项目还提供 `dagger check`，依赖 Docker 和 Dagger。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
+4. **需要容器检查**，项目提供 `dagger check`，依赖 Docker 和 Dagger。使用本地示例配置时分别运行 `dagger call architecture` 和 `dagger call --app-env=local fx`。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
 
-新项目默认忽略 `api/third_party/` 和 `*_test.go`。刚克隆后先运行 `make generate`。注解模块的权限测试可重新生成，其他没有提交的测试无法从契约还原。已有项目保留自己的 `.gitignore`，以实际跟踪状态为准。
+新项目仅忽略测试二进制、覆盖率报告等本地产物。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 
 ### 根据错误定位
 
@@ -229,7 +229,7 @@ git diff --check
 
 | 项目现状 | 迁移方式 |
 | --- | --- |
-| 已有 `zetakit.yaml` 和 `zetakit.lock` | 以锁文件的 `template_version` 为准。当前 CLI 接受版本 2 清单、模板 `1.3.0`，也兼容已经拆分的 `1.2.0` 模板项目 |
+| 已有 `zetakit.yaml` 和 `zetakit.lock` | 以锁文件的 `template_version` 为准。当前 CLI 接受版本 2 清单、模板 `1.4.0`，也兼容已经拆分的 `1.2.0`、`1.3.0` 模板项目 |
 | 版本 2 单文件清单 | 保留原始基线，运行 `zetakit generate --dry-run`。允许直接生成时，运行 `zetakit generate` 拆分出锁文件。若提示模板需要迁移，先走升级补丁流程 |
 | 版本 1 清单 | 用升级流程迁移。原有逐方法客户端改为整项服务依赖，重点核对定制适配器、入站接口拆分和旧权限实现 |
 | 没有清单或版本不受支持 | 在新目录创建参考项目，按原端口和依赖关系重建模块，逐项迁入业务逻辑。不要直接在原项目执行 `init` |
@@ -246,9 +246,9 @@ go run -C zetakit ./cmd/zetakit init -module example.com/shop -dir .. -local
 go run github.com/ZetaMat-AI/zetakit/cmd/zetakit version
 make add-module NAME=order
 make generate
-make doctor
+APP_ENV=local make doctor
 ```
 
-`-local` 要求目标目录内部已有 `zetakit/go.mod`，模块名为 `github.com/ZetaMat-AI/zetakit`。模板为核心模块和 `contrib/nacos` 生成相应的 `replace`，Makefile 通过 `go run` 使用本地 CLI。此时 `version` 可能显示 `go.mod` 中声明的 `v1.3.0`。用 `go list -m github.com/ZetaMat-AI/zetakit` 确认实际替换目录。上例中继续修改 `shop-local/zetakit` 才会影响该示例项目。
+`-local` 要求目标目录内部已有 `zetakit/go.mod`，模块名为 `github.com/ZetaMat-AI/zetakit`。模板为核心模块和 `contrib/nacos` 生成相应的 `replace`，Makefile 通过 `go run` 使用本地 CLI。此时 `version` 可能显示 `go.mod` 中声明的 `v1.7.1`。用 `go list -m github.com/ZetaMat-AI/zetakit` 确认实际替换目录。上例中继续修改 `shop-local/zetakit` 才会影响该示例项目。
 
 如果只想让已有项目导入相邻目录的源码，见[本地模块替换](components.md#在本地项目中使用)。同时使用 Nacos 时还需核对独立模块的替换路径。发布前去掉开发机路径，选择已发布版本并重新验证。

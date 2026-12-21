@@ -84,9 +84,9 @@ func (s *Service) Exists(ctx context.Context, in inbound.ExistsInput) (inbound.E
 
 ```sh
 gofmt -w internal/modules/order/application/query/exists.go
-make check
-make doctor
-go run ./cmd/server
+APP_ENV=local make check
+APP_ENV=local make doctor
+APP_ENV=local go run ./cmd/server
 ```
 
 重启后内存为空。在另一个终端重新写入，再调用新方法。
@@ -136,7 +136,7 @@ curl -fsS "$base/Exists" -H 'Content-Type: application/json' -d '{"id":"001"}'
 
 使用 [Gnosys JWT 认证器](../contrib/gnosys/README.md) 时，直接将 `gnosys.NewRS256` 或 `gnosys.NewHMAC` 返回的 `auth.Authenticator` 注入 Fx，复用脚手架已有的拦截器。
 
-初始配置 `auth.enabled: false` 仅用于本地开发。关闭后，同一进程中通过 `auth.Guard` 保护的 RPC 和普通 HTTP 路由都跳过检查。
+只有显式设置 `APP_ENV=local` 才允许关闭鉴权。变量缺失、值未知或处于其他环境时，各服务入口必须配置 `auth.enabled: true` 并通过 `Extensions` 注入 `auth.Authenticator`，否则启动和 Fx 检查都会失败。关闭后，同一进程中通过 `auth.Guard` 保护的 RPC 和普通 HTTP 路由都跳过检查。
 
 1. 在 `internal/bootstrap/extensions.go` 导入 `github.com/ZetaMat-AI/zetakit/auth`，通过 `fx.Provide` 注入 `auth.Authenticator`。认证器验证凭证，加载当前授权，通过 `identity.New(subject, codes...).WithAudience(audience)` 绑定可信身份和端别。
 2. 在实际接收请求的入口配置中开启 `auth.enabled`，执行 `make fx-all`。普通 Echo 业务路由显式绑定 `guard.HTTP(policy)`。
@@ -309,9 +309,9 @@ func (s *Service) GetItem(ctx context.Context, in inbound.GetItemInput) (inbound
 
 ```sh
 gofmt -w internal/modules/order/application/query/service.go internal/modules/order/application/query/get_item.go
-make check
-make doctor
-go run ./cmd/server
+APP_ENV=local make check
+APP_ENV=local make doctor
+APP_ENV=local go run ./cmd/server
 ```
 
 用另一个终端把数据写到库存服务，再通过订单服务读取。
@@ -339,11 +339,11 @@ curl -fsS -w '\n' "$url/order.v1.OrderService/GetItem" \
 
 | 方式 | 先启动 | 入口命令 |
 | --- | --- | --- |
-| 全本地 | 无 | `go run ./cmd/server` |
-| 独立订单服务 | `go run ./cmd/inventory` | `go run ./cmd/order` |
-| 混合 Server | `go run ./cmd/inventory` | `go run ./cmd/server -config configs/server.mixed.yaml` |
-| 全远程 Server | 两个独立服务 | `go run ./cmd/server -config configs/server.remote.yaml` |
-| 纯远程 Gateway | 两个独立服务 | `go run ./cmd/gateway` |
+| 全本地 | 无 | `APP_ENV=local go run ./cmd/server` |
+| 独立订单服务 | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/order` |
+| 混合 Server | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/server -config configs/server.mixed.yaml` |
+| 全远程 Server | 两个独立服务 | `APP_ENV=local go run ./cmd/server -config configs/server.remote.yaml` |
+| 纯远程 Gateway | 两个独立服务 | `APP_ENV=local go run ./cmd/gateway` |
 
 Server 默认使用 8080，Gateway 使用 8081。独立服务从 9001 起按创建顺序分配端口。Gateway 只允许远程路由。独立进程在 `clients` 中声明下游，Server 复用已有路由。保留配置里的 `# zetakit:modules` 和 `# zetakit:clients` 插入标记。
 
@@ -353,7 +353,7 @@ Server 默认使用 8080，Gateway 使用 8081。独立服务从 9001 起按创�
 - **Gateway** 只允许 `mode: remote` 的 `modules`，不接受 `clients`。内置转发器用 `X-ZetaKit-Relay` 标记一次转发，遇到重复转发会返回 `RPC forwarding loop`。应直接路由到提供业务实现的入口。
 - **独立服务** 只公开当前模块，拒绝配置 `modules`。使用 `clients` 声明直接依赖，省略 `mode` 即按远程处理。缺少、重复或未声明的客户端会导致装配失败。
 
-例如，只允许调用订单入口，库存通过内部客户端访问。把以下内容单独保存为 `configs/server.private.yaml`，先启动 `go run ./cmd/inventory`，再执行 `go run ./cmd/server -config configs/server.private.yaml`。以下配置仅用于本机演示。
+例如，只允许调用订单入口，库存通过内部客户端访问。把以下内容单独保存为 `configs/server.private.yaml`，先启动 `APP_ENV=local go run ./cmd/inventory`，再执行 `APP_ENV=local go run ./cmd/server -config configs/server.private.yaml`。以下配置仅用于本机演示。
 
 ```yaml
 server:
@@ -423,11 +423,11 @@ modules:
 | `make lint` | 检查格式、Go 静态分析和 Proto 规范 |
 | `make check` | 运行 lint、竞态测试、构建、架构检查、Fx 和依赖检查 |
 | `make doctor` | 校验工具、生成物、模块依赖与各入口装配。只在可信项目中运行 |
-| `dagger check` | 使用 Docker 和 Dagger 在容器内检查架构和 Fx |
+| `dagger check` | 使用 Docker 和 Dagger 检查架构和 Fx。本地示例可分开运行 `dagger call architecture` 和 `dagger call --app-env=local fx` |
 
 项目自带架构检查与 Fx 检查源码，规则可独立维护。Go 检查规则在 `.golangci.yml` 中，Makefile 固定了 golangci-lint 的版本。更多命令见[生成项目的 README 模板](../cmd/zetakit/templates/project/README.md.tmpl)。
 
-新项目的 `.gitignore` 默认忽略 `*_test.go`、测试二进制和覆盖率报告。已有 `.gitignore` 会保留。新克隆的项目可用 `make generate` 恢复注解模块的权限测试，其他本地测试不会随 Git 同步。没有测试文件时，检查通过不代表业务行为已经验证。
+新项目仅忽略测试二进制、覆盖率报告等本地产物。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 
 升级前先更新 CLI，运行 `zetakit upgrade --dry-run` 预览，再用 `zetakit upgrade` 生成补丁与迁移说明。阅读 `zetakit-migration.md`，对非空补丁执行 `git apply --check zetakit-upgrade.patch`。手工核对冲突和 `api/proto/zetakit/v1/options.proto`，确认后再应用补丁、生成代码并运行检查。命令不会自动改写业务项目。
 

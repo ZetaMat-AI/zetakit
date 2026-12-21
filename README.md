@@ -1,7 +1,7 @@
 # ZetaKit
 
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](go.mod)
-[![ZetaKit v1.7.1](https://img.shields.io/badge/ZetaKit-v1.7.1-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.7.1)
+[![ZetaKit v1.8.0](https://img.shields.io/badge/ZetaKit-v1.8.0-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.8.0)
 
 ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 定义 RPC、参数校验和访问权限，CLI 生成服务入口、客户端、Go 接口、协议转换和 Fx 装配。你在用例中实现业务规则，决定如何存储数据和调用下游。
 
@@ -27,13 +27,13 @@ ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 
 ```sh
 go version
 buf --version
-go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.7.1
+go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.8.0
 bin=$(go env GOBIN)
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 zetakit version
 ```
 
-预期输出为 `zetakit v1.7.1, template 1.3.0`。CLI、项目模板和运行时库分别管理版本。本例生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.3.0` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
+预期输出为 `zetakit v1.8.0, template 1.4.0`。旧版 CLI `v1.7.1` 内置模板 `1.3.0`。新版模板生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.7.1` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
 
 ### 2. 创建并启动订单服务
 
@@ -43,8 +43,10 @@ zetakit version
 zetakit init -module example.com/shop -dir shop
 cd shop
 zetakit add module order
-go run ./cmd/server
+APP_ENV=local go run ./cmd/server
 ```
+
+只有显式设置 `APP_ENV=local` 才允许关闭鉴权。变量缺失、值未知或处于其他环境时，各服务入口必须配置 `auth.enabled: true` 并通过 `Extensions` 注入 `auth.Authenticator`，否则启动和 Fx 检查都会失败。
 
 `init` 创建 Server 和 Gateway。`add module order` 添加订单模块、客户端、独立入口和默认读写示例。看到 `service listening` 后保持进程运行。
 
@@ -195,9 +197,9 @@ func (s *Service) BatchGet(ctx context.Context, in inbound.BatchGetInput) (inbou
 
 ```sh
 gofmt -w internal/modules/order/application/query/batch_get.go
-make check
-make doctor
-go run ./cmd/server
+APP_ENV=local make check
+APP_ENV=local make doctor
+APP_ENV=local go run ./cmd/server
 ```
 
 在终端二重新写入数据，再请求一个存在的 ID、一个缺失的 ID 和一个重复的 ID。
@@ -252,11 +254,11 @@ make generate
 
 | 模式 | 先启动 | 对外入口 | 模块在哪个进程执行 |
 | --- | --- | --- | --- |
-| 全本地 | 无 | `go run ./cmd/server` | 订单和库存都在 Server 内 |
-| 混合 | `go run ./cmd/inventory` | `go run ./cmd/server -config configs/server.mixed.yaml` | 订单在 Server 内，库存走 9002 |
-| 独立订单服务 | `go run ./cmd/inventory` | `go run ./cmd/order` | 订单监听 9001，可调用库存，不挂载库存路由 |
-| 全远程 | 先启动库存，再启动订单 | `go run ./cmd/server -config configs/server.remote.yaml` | Server 将两个模块转发到独立进程 |
-| 纯网关 | 先启动库存，再启动订单 | `go run ./cmd/gateway` | Gateway 监听 8081，只转发远程模块 |
+| 全本地 | 无 | `APP_ENV=local go run ./cmd/server` | 订单和库存都在 Server 内 |
+| 混合 | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/server -config configs/server.mixed.yaml` | 订单在 Server 内，库存走 9002 |
+| 独立订单服务 | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/order` | 订单监听 9001，可调用库存，不挂载库存路由 |
+| 全远程 | 先启动库存，再启动订单 | `APP_ENV=local go run ./cmd/server -config configs/server.remote.yaml` | Server 将两个模块转发到独立进程 |
+| 纯网关 | 先启动库存，再启动订单 | `APP_ENV=local go run ./cmd/gateway` | Gateway 监听 8081，只转发远程模块 |
 
 例如选择混合模式，在第三个终端通过 Server 写入，再直连库存进程读取。这可以确认请求确实落在独立库存进程里。
 
@@ -278,13 +280,13 @@ curl -fsS -w '\n' http://127.0.0.1:9002/inventory.v1.InventoryService/Get \
 | `server.address` | 使用 IP 和非零端口。非回环地址必须同时配置 `server.cert_file` 和 `server.key_file` |
 | `modules` / `clients` | 前者挂载路由，后者只提供下游客户端。同一名称只能出现一次。`local` 只接受 `mode`，远程目标在 `endpoint` 和 `service` 中二选一 |
 | `timeout` / `stream_timeout` | 远程一元调用默认 3 秒，流式调用默认不设总时长限制。调用方的上下文仍可提前结束请求 |
-| `auth.enabled` / `i18n.enabled` | 默认关闭。开启[中英文响应](docs/components.md#中英文响应)后按 `Accept-Language` 选取内嵌译文 |
+| `auth.enabled` / `i18n.enabled` | 示例关闭鉴权，仅允许 `APP_ENV=local`。开启[中英文响应](docs/components.md#中英文响应)后按 `Accept-Language` 选取内嵌译文 |
 | `config_center` | [文件轮询或 Nacos](docs/configuration.md)刷新运行时 `log_level`。修改路由、端口或认证需要重启 |
 | `registry` | 可选 [Nacos、静态地址、DNS 或进程内发现](docs/discovery.md)，支持轮询和加权轮询 |
 | `GET /healthz` / `GET /readyz` | 前者返回 204，后者在进程就绪且注册的依赖检查通过时返回 204，未就绪返回 503。默认不会逐个调用下游 |
 | `X-Request-ID` | 在 RPC 响应头取出请求 ID，查找同一进程的 `request.completed` [结构化日志](docs/components.md#请求-id-与日志) |
 
-部署前先用 `go run ./cmd/server -config configs/server.mixed.yaml -check-fx` 校验配置和依赖图，再实际启动并请求业务接口。`-check-fx` 不监听端口，不执行启动钩子，也无法确认远端依赖可用。更多限制见[部署与验证](docs/scaffold.md#部署方式)。
+部署前先用 `APP_ENV=local go run ./cmd/server -config configs/server.mixed.yaml -check-fx` 校验配置和依赖图，再实际启动并请求业务接口。`-check-fx` 不监听端口，不执行启动钩子，也无法确认远端依赖可用。更多限制见[部署与验证](docs/scaffold.md#部署方式)。
 
 ## 已有项目接入
 
@@ -348,7 +350,7 @@ var ErrUserNotFound = apperr.New(
 
 ### 日常开发与升级
 
-- **克隆业务项目后**，运行 `make generate` 恢复本地 Proto 依赖和权限测试。新项目默认忽略 `*_test.go`，其他本地测试不会自动恢复。团队应明确哪些业务测试需要纳入版本控制。
+- **克隆业务项目后**，先核对测试文件。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 - **提交变更前**，运行 `make check`。它覆盖格式检查、静态分析、竞态测试、构建、架构、Fx 和 Go 模块检查。契约或装配变更另跑 `make doctor`，并实际调用受影响的方法。将 [`zetakit.yaml` 和 `zetakit.lock`](docs/scaffold.md#项目清单与锁文件) 一起提交。
 - **升级时**，先保存当前工作，更新 CLI 并执行 `zetakit upgrade --dry-run`。审阅迁移说明和非空补丁，核对配置、依赖和手写代码，再[应用并验证](docs/cli.md#升级已有项目)。
 - **与 AI 协作时**，先读项目 `AGENTS.md`，再按 `internal/modules/order/AGENTS.md` 的方法表定位代码。团队规则与验收条件写在 `.agent/modules/order.md`。[说明文件的维护方式](docs/scaffold.md#ai-开发指南)

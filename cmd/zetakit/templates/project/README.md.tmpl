@@ -20,14 +20,16 @@
 - 将与项目匹配的 `zetakit` CLI 加入 `PATH`。若需要从源码安装，在对应版本的 ZetaKit 源码根目录执行 `go install ./cmd/zetakit`，再回到本项目。
 {{- end }}
 
+本地示例使用 `APP_ENV=local`。禁止把这个值写入部署默认配置。详见[认证和观测](#认证和观测)。
+
 **接手已有项目**时，先看 `zetakit.yaml` 中的模块、端口和依赖。首次克隆后在可信项目中运行 `make generate` 和 `make doctor`，检查生成差异。已有业务模块时按实际契约调用，跳过下文中已完成的创建步骤。
 
 ```sh
 go version
 buf --version
 {{$cli}} version
-go run ./cmd/server -check-fx
-go run ./cmd/server
+APP_ENV=local go run ./cmd/server -check-fx
+APP_ENV=local go run ./cmd/server
 ```
 
 `-check-fx` 校验启动配置和 Fx 依赖图后退出，不监听端口，也不检查下游连通性。看到 `service listening` 后，在另一个终端执行以下两条命令，正常时都输出 `204`。
@@ -44,7 +46,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/readyz
 ```sh
 {{$cli}} add module order --dry-run
 {{$cli}} add module order
-go run ./cmd/server
+APP_ENV=local go run ./cmd/server
 ```
 
 默认生成 `OrderService`、`Put` 和 `Get`、内存仓储、客户端、独立入口及启动配置。模块名用小写字母、数字和下划线，每段以字母开头，如 `purchase_order`。避开 Go 关键字和 `server`、`gateway` 等保留名。CLI 从 9001 起选择清单中首个可用端口，实际监听前还要确认端口未被占用。
@@ -196,9 +198,9 @@ func (s *Service) BatchGet(ctx context.Context, in inbound.BatchGetInput) (inbou
 
 ```sh
 gofmt -w internal/modules/order/application/query/batch_get.go
-make check
-make doctor
-go run ./cmd/server
+APP_ENV=local make check
+APP_ENV=local make doctor
+APP_ENV=local go run ./cmd/server
 ```
 
 在另一个终端重新写入数据，再请求一个存在的 ID、一个缺失的 ID 和一个重复的 ID。
@@ -348,9 +350,9 @@ func (s *Service) GetItem(ctx context.Context, in inbound.GetItemInput) (inbound
 
 ```sh
 gofmt -w internal/modules/order/application/query/service.go internal/modules/order/application/query/get_item.go
-make check
-make doctor
-go run ./cmd/server
+APP_ENV=local make check
+APP_ENV=local make doctor
+APP_ENV=local go run ./cmd/server
 ```
 
 用另一个终端把数据写到库存服务，再通过订单服务读取。
@@ -378,11 +380,11 @@ curl -fsS -w '\n' "$url/order.v1.OrderService/GetItem" \
 
 | 方式 | 先启动 | 入口命令 | 配置与端口 |
 | --- | --- | --- | --- |
-| 全本地 | 无 | `go run ./cmd/server` | [server.yaml](configs/server.yaml) · 8080 |
-| 独立服务 | `go run ./cmd/inventory` | `go run ./cmd/order` | `inventory.yaml` · 9002，`order.yaml` · 9001 |
-| 混合 Server | `go run ./cmd/inventory` | `go run ./cmd/server -config configs/server.mixed.yaml` | [server.mixed.yaml](configs/server.mixed.yaml) · 8080 |
-| 全远程 Server | 库存和订单两个独立进程 | `go run ./cmd/server -config configs/server.remote.yaml` | [server.remote.yaml](configs/server.remote.yaml) · 8080 |
-| 纯远程 Gateway | 库存和订单两个独立进程 | `go run ./cmd/gateway` | [gateway.yaml](configs/gateway.yaml) · 8081 |
+| 全本地 | 无 | `APP_ENV=local go run ./cmd/server` | [server.yaml](configs/server.yaml) · 8080 |
+| 独立服务 | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/order` | `inventory.yaml` · 9002，`order.yaml` · 9001 |
+| 混合 Server | `APP_ENV=local go run ./cmd/inventory` | `APP_ENV=local go run ./cmd/server -config configs/server.mixed.yaml` | [server.mixed.yaml](configs/server.mixed.yaml) · 8080 |
+| 全远程 Server | 库存和订单两个独立进程 | `APP_ENV=local go run ./cmd/server -config configs/server.remote.yaml` | [server.remote.yaml](configs/server.remote.yaml) · 8080 |
+| 纯远程 Gateway | 库存和订单两个独立进程 | `APP_ENV=local go run ./cmd/gateway` | [gateway.yaml](configs/gateway.yaml) · 8081 |
 
 用[跨模块示例](#添加下游客户端)验证路由。Server 仍使用 8080，Gateway 将两个请求都改到 8081。直连独立进程时，向 9002 写入库存，向 9001 发起 `GetItem`。每个进程的内存数据互相独立，重启后先重新写入。
 
@@ -440,7 +442,7 @@ log_level: info
 
 ### 本地文件
 
-将 `configs/inventory.yaml` 中的 `config_center` 替换为以下内容。路径相对进程工作目录。启动 `go run ./cmd/inventory`，调用一次库存 `Put`，确认服务端出现 `request.completed` 日志。
+将 `configs/inventory.yaml` 中的 `config_center` 替换为以下内容。路径相对进程工作目录。启动 `APP_ENV=local go run ./cmd/inventory`，调用一次库存 `Put`，确认服务端出现 `request.completed` 日志。
 
 ```yaml
 config_center:
@@ -553,7 +555,7 @@ i18n:
 
 ### RPC 入口授权
 
-初始配置 `auth.enabled: false` 仅用于本地开发。关闭后，同一进程中通过 `auth.Guard` 保护的 RPC 和普通 HTTP 路由都跳过检查。
+只有显式设置 `APP_ENV=local` 才允许关闭鉴权。变量缺失、值未知或处于其他环境时，各服务入口必须配置 `auth.enabled: true` 并通过 `Extensions` 注入 `auth.Authenticator`，否则启动和 Fx 检查都会失败。关闭后，同一进程中通过 `auth.Guard` 保护的 RPC 和普通 HTTP 路由都跳过检查。
 
 1. 在 [Extensions](internal/bootstrap/extensions.go) 导入 `github.com/ZetaMat-AI/zetakit/auth`，通过 `fx.Provide` 注入 `auth.Authenticator`。认证器验证凭证，加载当前授权，通过 `identity.New(subject, codes...).WithAudience(audience)` 绑定可信身份和端别。不要信任请求中自报的端别。
 2. 在实际接收请求的入口配置中开启 `auth.enabled`，执行 `make fx-all`。缺少认证器时校验会失败。普通 Echo 业务路由显式绑定 `guard.HTTP(policy)`。
@@ -662,9 +664,9 @@ permission: {
 1. **只改用例**，先跑 `go test -race -count=1 ./internal/modules/order/...`。看到 `[no test files]` 只说明对应包没有被执行的测试。为业务拒绝、权限、重复请求和成功结果补充断言。
 2. **改 Proto 或依赖装配**，执行 `make generate`、`make check`、`make doctor`。`check` 不触发重新生成。`doctor` 会调用 Buf 将契约输出到临时目录作比对，还会检查注册表、锁定文件和工具，执行项目自己的 Go 检查程序。只在可信项目中运行。
 3. **改启动配置**，先执行 `make fx SERVICE=order` 或 `make fx-all`，然后实际启动服务，核对探针、日志与一次业务调用。Fx 校验不执行数据库连接、注册中心订阅或服务监听。
-4. **需要容器检查**，项目还提供 `dagger check`，依赖 Docker 和 Dagger。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
+4. **需要容器检查**，项目提供 `dagger check`，依赖 Docker 和 Dagger。使用本地示例配置时分别运行 `dagger call architecture` 和 `dagger call --app-env=local fx`。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
 
-默认的 [.gitignore](.gitignore) 忽略 `api/third_party/` 和 `*_test.go`。刚克隆后先运行 `make generate`。注解模块的权限测试可重新生成，其他没有提交的测试无法从契约还原。已有项目保留自己的 `.gitignore`，以实际跟踪状态为准。
+新项目仅忽略测试二进制、覆盖率报告等本地产物。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 
 ### 根据错误定位
 
@@ -683,6 +685,8 @@ permission: {
 | `server requires TLS outside loopback` | 本地示例使用 `127.0.0.1`。非回环监听需配置服务证书和私钥，跨主机客户端使用 HTTPS |
 
 ### 升级模板
+
+升级到模板 `1.4.0` 时，逐一核对所有入口的鉴权配置，找回旧工作区里未提交的手写测试。`doctor` 分别显示 CLI、内置模板、项目锁定模板和实际运行库（含 `replace`）。新项目默认使用核心库 `v1.7.1`，升级补丁保留已有项目的依赖选择。
 
 [zetakit.yaml](zetakit.yaml) 记录模块、端口和下游关系。[zetakit.lock](zetakit.lock) 由 CLI 维护模板版本和受管文件哈希。将两者一起提交，切勿手工重算哈希或在清单里写入运行凭据。CLI 版本、项目模板和 `go.mod` 的运行时依赖可以不同。
 

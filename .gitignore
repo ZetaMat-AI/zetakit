@@ -1,5 +1,4 @@
 /.idea/
-*_test.go
 *.test
 coverage.out
 .DS_Store

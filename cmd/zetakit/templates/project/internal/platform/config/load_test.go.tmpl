@@ -27,7 +27,9 @@ func TestLoad(t *testing.T) {
 	if err != nil || cfg.TTL != 5*time.Second {
 		t.Fatalf("plain config = %+v, err = %v", cfg, err)
 	}
-	path := writeConfig(t, `server:
+	path := writeConfig(t, `auth:
+  enabled: true
+server:
   address: "127.0.0.1:8080"
 modules:
   order:
@@ -44,15 +46,34 @@ modules:
 	}
 }
 
+func TestAuthenticationEnvironment(t *testing.T) {
+	const server = "server:\n  address: 127.0.0.1:8080\n"
+	for _, env := range []string{"", "unknown", "dev", "staging", "prod", "LOCAL", "local ", "local"} {
+		t.Run("env="+env, func(t *testing.T) {
+			t.Setenv("APP_ENV", env)
+			for _, auth := range []string{"", "auth:\n  enabled: false\n"} {
+				cfg, err := Load[Config](writeConfig(t, server+auth))
+				if (err == nil) != (env == "local") || cfg.Auth.Enabled {
+					t.Fatalf("disabled auth with APP_ENV=%q: %v", env, err)
+				}
+			}
+			cfg, err := Load[Config](writeConfig(t, server+"auth:\n  enabled: true\n"))
+			if err != nil || !cfg.Auth.Enabled {
+				t.Fatalf("enabled auth with APP_ENV=%q: %v", env, err)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsInvalidConfiguration(t *testing.T) {
-	const valid = "server:\n  address: 127.0.0.1:8080\n"
+	const valid = "auth:\n  enabled: true\nserver:\n  address: 127.0.0.1:8080\n"
 	for name, input := range map[string]string{
 		"empty":                       "",
 		"null":                        "null",
 		"unknown field":               valid + "  adress: 127.0.0.1:8080",
 		"extra document":              valid + "---\n" + valid,
 		"malformed trailing document": valid + "---\n[",
-		"invalid listener":            "server:\n  address: 0.0.0.0:8080",
+		"invalid listener":            "auth:\n  enabled: true\nserver:\n  address: 0.0.0.0:8080",
 		"self route":                  valid + "modules:\n  order:\n    mode: remote\n    endpoint: http://127.0.0.1:8080",
 	} {
 		t.Run(name, func(t *testing.T) {

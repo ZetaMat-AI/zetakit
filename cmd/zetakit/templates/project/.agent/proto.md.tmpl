@@ -113,7 +113,7 @@ C 端登录后可进入详情用例，用例仍须按可信用户 ID 限制可�
 1. 在 [Extensions](../internal/bootstrap/extensions.go) 注入 `auth.Authenticator`，在实际接收请求的进程启用 `auth.enabled`。认证器验证凭证、加载当前授权，再返回 `identity.New(subject, codes...).WithAudience(audience)`。端别来自可信认证结果，不能直接使用客户端传入的 `X-Audience`、角色或权限码。
 2. ZetaKit 的 `auth.Guard` 在执行 Handler 或转发前验证身份并检查权限。启用认证时缺少策略的操作拒绝访问。公开方法可不带凭证，但外部请求携带无效 Bearer 凭证时仍会被拒绝。
 3. Connect 的 `ServerInterceptor` 按 Procedure 检查方法权限，覆盖网关转发、独立服务和进程内 Connect 客户端。Fx 直接绑定用例接口。直接调用 Go 方法不会触发拦截器，消费者和定时任务须在各自入口授权。普通 Echo 路由显式绑定 `guard.HTTP(policy)`。用例按可信主体检查租户、所有权和数据范围。列表、详情、历史与导出都要检查。权限注解不会自动生成 SQL 过滤条件，也不会在 IAM 注册或授予权限码。
-4. 关闭 `auth.enabled` 会跳过该进程的入口检查，应用层不会重复检查 RPC 方法权限。默认开发配置不能用来证明鉴权生效。跨进程先确认[网关与下游的身份边界](runtime.md#内部-grpc-的鉴权边界)。
+4. 仅在 `APP_ENV=local` 时允许关闭鉴权。关闭 `auth.enabled` 会跳过该进程的入口检查，应用层不会重复检查 RPC 方法权限。默认开发配置不能用来证明鉴权生效。跨进程先确认[网关与下游的身份边界](runtime.md#内部-grpc-的鉴权边界)。
 
 ## 生成与兼容性
 

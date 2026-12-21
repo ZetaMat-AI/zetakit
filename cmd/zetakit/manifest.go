@@ -19,11 +19,10 @@ import (
 )
 
 const (
-	manifestPath     = "zetakit.yaml"
-	lockPath         = "zetakit.lock"
-	templateVersion  = "1.3.0"
-	previousTemplate = "1.2.0"
-	schemaVersion    = 2
+	manifestPath    = "zetakit.yaml"
+	lockPath        = "zetakit.lock"
+	templateVersion = "1.4.0"
+	schemaVersion   = 2
 )
 
 type moduleConfig struct {
@@ -125,8 +124,13 @@ func loadManifest(root *os.Root, p project) (manifest, fileset, error) {
 	return m, before, m.validate(p)
 }
 
+// Older split locks remain usable until their owners review the upgrade patch.
+func (m manifest) compatibleSplitTemplate() bool {
+	return m.Schema == schemaVersion && (m.Template == "1.2.0" || m.Template == "1.3.0")
+}
+
 func (m manifest) validate(p project) error {
-	current := m.Schema == schemaVersion && (m.Template == templateVersion || m.Template == previousTemplate)
+	current := (m.Schema == schemaVersion && m.Template == templateVersion) || m.compatibleSplitTemplate()
 	legacy := m.Schema == 1 && (m.Template == "1.0.0" || m.Template == "1.1.0")
 	if !current && !legacy {
 		return fmt.Errorf("unsupported schema %d or template %q, review migration manually", m.Schema, m.Template)
@@ -159,9 +163,7 @@ func (m manifest) validate(p project) error {
 }
 
 func (m manifest) requireCurrent(before fileset) error {
-	// Projects generated before the release already use the split manifest.
-	// Keep their recorded baseline until an upgrade patch is applied.
-	if m.Template == previousTemplate && before[lockPath] != nil {
+	if m.compatibleSplitTemplate() && before[lockPath] != nil {
 		return nil
 	}
 	if m.Template != templateVersion {

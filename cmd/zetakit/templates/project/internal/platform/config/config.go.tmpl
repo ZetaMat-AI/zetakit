@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"time"
 
 	"github.com/ZetaMat-AI/zetakit/connectclient"
@@ -86,8 +87,12 @@ type Config struct {
 
 var _ validator = (*Config)(nil)
 
-// Validate checks the local listener and applies remote timeout defaults.
+// Validate checks authentication and the listener, then applies remote timeout defaults.
 func (cfg *Config) Validate() error {
+	// The deployment supplies APP_ENV independently of the service YAML.
+	if !cfg.Auth.Enabled && os.Getenv("APP_ENV") != "local" {
+		return errors.New("auth.enabled must be true outside local development (APP_ENV=local)")
+	}
 	if cfg.I18n.Enabled && cfg.I18n.DefaultLanguage == "" {
 		cfg.I18n.DefaultLanguage = "zh-CN"
 	}

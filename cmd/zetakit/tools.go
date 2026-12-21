@@ -27,9 +27,9 @@ func inspect(dir string) (project, manifest, fileset, error) {
 	return p, m, b, err
 }
 
-// Local tests are generated on developer machines but absent in a fresh clone.
-func missingLocalTest(path string, err error) bool {
-	return strings.HasSuffix(path, "_test.go") && errors.Is(err, os.ErrNotExist)
+// Only legacy templates instructed projects to ignore test sources.
+func (m manifest) missingLegacyTest(path string, err error) bool {
+	return m.compatibleSplitTemplate() && strings.HasSuffix(path, "_test.go") && errors.Is(err, os.ErrNotExist)
 }
 
 func doctor(dir string) error {
@@ -42,6 +42,10 @@ func doctor(dir string) error {
 		return err
 	}
 	defer root.Close()
+	fmt.Printf("zetakit %s, template %s, project template %s\n", cliVersion(), templateVersion, m.Template)
+	if m.compatibleSplitTemplate() {
+		fmt.Println("Legacy template: review auth configuration and ignored *_test.go files with zetakit upgrade --dry-run.")
+	}
 	var issues []error
 	if err := m.requireCurrent(before); err != nil {
 		issues = append(issues, err)
@@ -75,7 +79,7 @@ func doctor(dir string) error {
 	}
 	for path, expected := range generated {
 		got, err := root.ReadFile(path)
-		if missingLocalTest(path, err) {
+		if m.missingLegacyTest(path, err) {
 			continue
 		}
 		if err != nil || !bytes.Equal(expected, got) {
@@ -98,7 +102,7 @@ func doctor(dir string) error {
 			issues = append(issues, fmt.Errorf("%s: check local edits and run make proto-deps", path))
 			continue
 		}
-		if missingLocalTest(path, err) {
+		if m.missingLegacyTest(path, err) {
 			continue
 		}
 		if err != nil {
@@ -109,7 +113,7 @@ func doctor(dir string) error {
 			issues = append(issues, fmt.Errorf("%s: generated file changed", path))
 		}
 	}
-	for _, args := range [][]string{{"go", "version"}, {"buf", "--version"}, {"go", "run", "./dagger/architecture"}, {"go", "run", "./dagger/fx"}} {
+	for _, args := range [][]string{{"go", "version"}, {"go", "list", "-mod=readonly", "-m", "github.com/ZetaMat-AI/zetakit"}, {"buf", "--version"}, {"go", "run", "./dagger/architecture"}, {"go", "run", "./dagger/fx"}} {
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = dir
 		cmd.Stdout = os.Stdout
@@ -165,6 +169,13 @@ func upgrade(dir string, dry bool) error {
 	maps.Copy(files, generatedRPCs)
 	var patch, notes strings.Builder
 	fmt.Fprintf(&notes, "# ZetaKit %s → %s\n\nReview with git apply --check zetakit-upgrade.patch before applying it manually. Run make proto-deps and make check afterwards. Review configuration and contract changes separately.\n", m.Template, templateVersion)
+	if m.Template != templateVersion {
+		notes.WriteString(`
+- Check every entry point before deployment. Set auth.enabled=true and provide auth.Authenticator. Disabled auth requires APP_ENV=local, including Fx checks. Never set this in deployment defaults.
+- Review .gitignore, restore missing tests and track *_test.go. Run make generate for generated permission tests. Recover handwritten tests separately.
+- Review go.mod and go.sum manually. New projects use github.com/ZetaMat-AI/zetakit v1.7.1. Check replacements with go list -m github.com/ZetaMat-AI/zetakit before changing the dependency.
+`)
+	}
 	if _, ok := m.Baseline["buf.lock"]; !ok {
 		notes.WriteString("\nProtovalidate: use a ZetaKit revision with connectvalidate. Merge the buf.build/bufbuild/protovalidate dependency into buf.yaml, preserve other dependencies and review buf.lock. Run buf dep update if merging an existing lock. Review go.mod for the matching gRPC version and local CLI tool, then run go mod tidy. Add constraints to existing requests explicitly and run make generate.\n")
 	}
@@ -204,6 +215,10 @@ func upgrade(dir string, dry bool) error {
 		hash, known := m.Baseline[path]
 		from := "a/" + path
 		switch {
+		case known && m.missingLegacyTest(path, err):
+			// Restore only test sources for which the template has a replacement.
+			fmt.Fprintln(&notes, "- Restore template test (review any local assertions separately):", path)
+			from = "/dev/null"
 		case errors.Is(err, os.ErrNotExist) && !known:
 			from = "/dev/null"
 		case err != nil || !known || digest(old) != hash:
