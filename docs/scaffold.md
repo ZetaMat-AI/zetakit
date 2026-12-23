@@ -421,11 +421,11 @@ modules:
 | --- | --- |
 | `zetakit version` | 查看 CLI 和模板版本 |
 | `make lint` | 检查格式、Go 静态分析和 Proto 规范 |
-| `make check` | 运行 lint、竞态测试、构建、架构检查、Fx 和依赖检查 |
+| `make check` | 运行 lint、竞态测试、构建、Fx 和依赖检查 |
 | `make doctor` | 校验工具、生成物、模块依赖与各入口装配。只在可信项目中运行 |
-| `dagger check` | 使用 Docker 和 Dagger 检查架构和 Fx。本地示例可分开运行 `dagger call architecture` 和 `dagger call --app-env=local fx` |
+| `dagger check` | 使用 Docker 和 Dagger 检查 Fx 装配。本地示例可运行 `dagger call --app-env=local fx` |
 
-项目自带架构检查与 Fx 检查源码，规则可独立维护。Go 检查规则在 `.golangci.yml` 中，Makefile 固定了 golangci-lint 的版本。更多命令见[生成项目的 README 模板](../cmd/zetakit/templates/project/README.md.tmpl)。
+项目自带 Fx 检查源码。架构规则由项目自行编写，可以按需接入 `make check` 或 CI。Go 检查规则在 `.golangci.yml` 中，Makefile 固定了 golangci-lint 的版本。更多命令见[生成项目的 README 模板](../cmd/zetakit/templates/project/README.md.tmpl)。
 
 新项目仅忽略测试二进制、覆盖率报告等本地产物。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 

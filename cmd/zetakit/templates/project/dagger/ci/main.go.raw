@@ -1,4 +1,4 @@
-// ProjectChecks checks for module boundaries and Fx dependency graphs.
+// ProjectChecks checks Fx dependency graphs.
 package main
 
 import (
@@ -22,19 +22,9 @@ func New(
 	return &ProjectChecks{Source: source, AppEnv: appEnv}
 }
 
-// Architecture checks import boundaries and transitive dependencies.
-// +check
-func (m *ProjectChecks) Architecture(ctx context.Context) error {
-	return m.run(ctx, "./dagger/architecture")
-}
-
 // Fx validates service and worker graphs without starting them.
 // +check
 func (m *ProjectChecks) Fx(ctx context.Context) error {
-	return m.run(ctx, "./dagger/fx")
-}
-
-func (m *ProjectChecks) run(ctx context.Context, pkg string) error {
 	_, err := dag.Container().From("golang:1.27.4").
 		WithWorkdir("/src").
 		WithDirectory(".", m.Source, dagger.ContainerWithDirectoryOpts{
@@ -45,7 +35,7 @@ func (m *ProjectChecks) run(ctx context.Context, pkg string) error {
 		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("project-checks-build")).
 		WithEnvVariable("APP_ENV", m.AppEnv).
 		WithEnvVariable("GOFLAGS", "-mod=readonly").
-		WithExec([]string{"go", "run", pkg}).
+		WithExec([]string{"go", "run", "./dagger/fx"}).
 		Sync(ctx)
 	return err
 }

@@ -12,7 +12,7 @@
 | 需要查询过去的状态 | 持久化完整的事件序列，单独实现历史查询和授权 |
 | 需要在服务重启后继续投递消息 | 在业务事务里写 Outbox，另由 Relay 投递 |
 
-`zetakit add module` 默认生成简单读写。聚合、数据库、历史和消息投递按需求接入。使用下文 API 前，核对当前项目选用的 ZetaKit 版本是否提供 `aggregate` 和 `event`，以及 [架构检查](../dagger/architecture/rules.go) 的导入边界。
+`zetakit add module` 默认生成简单读写。聚合、数据库、历史和消息投递按需求接入。使用下文 API 前，核对当前项目选用的 ZetaKit 版本是否提供 `aggregate` 和 `event`，并遵循项目自己的导入约定。
 
 ## 一个聚合包含多条明细
 

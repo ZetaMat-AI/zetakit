@@ -42,3 +42,36 @@ func TestTemplateTestMigration(t *testing.T) {
 		})
 	}
 }
+
+func TestArchitectureChecksBelongToProject(t *testing.T) {
+	files, err := (project{Module: "example.com/shop"}).render("project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path := range files {
+		if strings.HasPrefix(path, "dagger/architecture/") {
+			t.Errorf("unexpected architecture template %s", path)
+		}
+	}
+	for _, path := range []string{"Makefile", "justfile", "dagger/ci/main.go"} {
+		body := strings.ToLower(string(files[path]))
+		if strings.Contains(body, "architecture") || !strings.Contains(body, "fx") {
+			t.Errorf("%s should retain Fx checks only", path)
+		}
+	}
+}
+
+func TestReleaseArchitecture(t *testing.T) {
+	baseline := map[string]string{
+		"dagger/architecture/main.go":       "old",
+		"dagger/architecture/rules.go":      "custom",
+		"dagger/architecture_extra/main.go": "other",
+		"dagger/fx/main.go":                 "fx",
+	}
+	if !releaseArchitecture(baseline) || releaseArchitecture(baseline) {
+		t.Fatal("releasing architecture baselines must be idempotent")
+	}
+	if len(baseline) != 2 || baseline["dagger/architecture_extra/main.go"] != "other" || baseline["dagger/fx/main.go"] != "fx" {
+		t.Fatalf("unexpected retained baselines: %v", baseline)
+	}
+}

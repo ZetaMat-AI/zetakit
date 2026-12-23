@@ -32,6 +32,9 @@ func (m manifest) missingLegacyTest(path string, err error) bool {
 	return m.compatibleSplitTemplate() && strings.HasSuffix(path, "_test.go") && errors.Is(err, os.ErrNotExist)
 }
 
+// Older projects may keep their architecture checks or remove them independently.
+const legacyArchitectureDir = "dagger/architecture/"
+
 func doctor(dir string) error {
 	p, m, before, err := inspect(dir)
 	if err != nil {
@@ -97,6 +100,9 @@ func doctor(dir string) error {
 		}
 	}
 	for path, hash := range m.Baseline {
+		if strings.HasPrefix(path, legacyArchitectureDir) {
+			continue
+		}
 		b, err := root.ReadFile(path)
 		if strings.HasPrefix(path, protoDir) && (err != nil || digest(b) != hash) {
 			issues = append(issues, fmt.Errorf("%s: check local edits and run make proto-deps", path))
@@ -113,7 +119,7 @@ func doctor(dir string) error {
 			issues = append(issues, fmt.Errorf("%s: generated file changed", path))
 		}
 	}
-	for _, args := range [][]string{{"go", "version"}, {"go", "list", "-mod=readonly", "-m", "github.com/ZetaMat-AI/zetakit"}, {"buf", "--version"}, {"go", "run", "./dagger/architecture"}, {"go", "run", "./dagger/fx"}} {
+	for _, args := range [][]string{{"go", "version"}, {"go", "list", "-mod=readonly", "-m", "github.com/ZetaMat-AI/zetakit"}, {"buf", "--version"}, {"go", "run", "./dagger/fx"}} {
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = dir
 		cmd.Stdout = os.Stdout
@@ -196,6 +202,10 @@ func upgrade(dir string, dry bool) error {
 			return err
 		}
 	}
+	// Release the old template files without deleting project-owned rules.
+	if releaseArchitecture(m.Baseline) {
+		notes.WriteString("\nArchitecture checks are now project-owned. Existing sources stay in place. Review Makefile, justfile and dagger/ci hooks if you want to keep running them automatically.\n")
+	}
 	for _, path := range slices.Sorted(maps.Keys(m.Baseline)) {
 		if strings.HasPrefix(path, protoDir) {
 			continue
@@ -262,6 +272,14 @@ func upgrade(dir string, dry bool) error {
 	}
 	fmt.Println("Review zetakit-upgrade.patch and zetakit-migration.md. No changes applied.")
 	return nil
+}
+
+func releaseArchitecture(baseline map[string]string) bool {
+	before := len(baseline)
+	maps.DeleteFunc(baseline, func(path, _ string) bool {
+		return strings.HasPrefix(path, legacyArchitectureDir)
+	})
+	return len(baseline) != before
 }
 
 func retireMiddleware(root *os.Root, baseline map[string]string, patch, notes *strings.Builder) error {

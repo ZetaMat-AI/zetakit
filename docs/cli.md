@@ -157,9 +157,8 @@ zetakit add client inventory --to order
 | `make lint` | `just lint` | 检查格式，运行 go vet、golangci-lint 和 Buf lint |
 | `make test` | `just test` | `go test -race -count=1 ./...` |
 | `make build` | `just build` | 编译当前 Go 模块 |
-| `make architecture` | `just architecture` | 检查模块分层、导入边界及传递依赖 |
-| `make check` | `just check` | 执行 lint、测试、构建、架构、Fx 检查，再运行 `go mod tidy -diff` 和 `go mod verify` |
-| `make doctor` | `just doctor` | 比对契约及生成物，并运行架构与 Fx 检查 |
+| `make check` | `just check` | 执行 lint、测试、构建、Fx 检查，再运行 `go mod tidy -diff` 和 `go mod verify` |
+| `make doctor` | `just doctor` | 比对契约及生成物，并运行 Fx 检查 |
 
 默认 `SERVICE=server`。`CONFIG` 为空时读取 `configs/<入口名>.yaml`。按需用 `ZETAKIT` 指定 CLI 路径，或用 `GOLANGCI_LINT` 指定与项目版本匹配的工具。当前模板通过 `go run` 调用 golangci-lint `v2.16.0`，第一次运行要能取得依赖。
 
@@ -168,9 +167,9 @@ zetakit add client inventory --to order
 ### 选择检查范围
 
 1. **只改用例**，先跑 `go test -race -count=1 ./internal/modules/order/...`。看到 `[no test files]` 只说明对应包没有被执行的测试。为业务拒绝、权限、重复请求和成功结果补充断言。
-2. **改 Proto 或依赖装配**，执行 `make generate`、`make check`、`make doctor`。`check` 不触发重新生成。`doctor` 会调用 Buf 将契约输出到临时目录作比对，还会检查注册表、锁定文件和工具，执行项目自己的 Go 检查程序。只在可信项目中运行。
+2. **改 Proto 或依赖装配**，执行 `make generate`、`make check`、`make doctor`。`check` 不触发重新生成。`doctor` 会调用 Buf 将契约输出到临时目录作比对，还会检查注册表、锁定文件和工具，执行项目的 Fx 检查程序。只在可信项目中运行。
 3. **改启动配置**，先执行 `make fx SERVICE=order` 或 `make fx-all`，然后实际启动服务，核对探针、日志与一次业务调用。Fx 校验不执行数据库连接、注册中心订阅或服务监听。
-4. **需要容器检查**，项目提供 `dagger check`，依赖 Docker 和 Dagger。使用本地示例配置时分别运行 `dagger call architecture` 和 `dagger call --app-env=local fx`。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
+4. **需要容器检查**，项目提供 `dagger check`，依赖 Docker 和 Dagger。使用本地示例配置时运行 `dagger call --app-env=local fx`。Dagger 缺失时 `doctor` 输出 `optional: Dagger unavailable`，不影响本地 Go 检查。
 
 新项目仅忽略测试二进制、覆盖率报告等本地产物。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
 
@@ -191,6 +190,8 @@ zetakit add client inventory --to order
 | `server requires TLS outside loopback` | 本地示例使用 `127.0.0.1`。非回环监听需配置服务证书和私钥，跨主机客户端使用 HTTPS |
 
 ## 升级已有项目
+
+架构规则由项目自行维护。升级补丁会解除 `dagger/architecture/` 的旧文件基线，保留目录中的源码。`doctor` 不再运行这些规则。需要继续自动检查时，审查补丁中的 Makefile、justfile 和 Dagger 入口，保留项目需要的调用。
 
 CLI、项目模板和运行时依赖分开升级。更新 CLI 后，现有项目仍使用它自己的 `go.mod`、启动配置和文件基线。
 

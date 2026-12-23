@@ -6,7 +6,7 @@ TO ?=
 NAME ?=
 export SERVICE CONFIG NAME TO
 
-.PHONY: help run server gateway fx fx-all architecture add-module add-client doctor proto-deps generate fmt lint test build check
+.PHONY: help run server gateway fx fx-all add-module add-client doctor proto-deps generate fmt lint test build check
 
 help: ## 显示命令
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -37,9 +37,6 @@ add-client: ## 注册下游，例如 make add-client NAME=inventory TO=order
 doctor: ## 检查工具、依赖清单和服务装配
 	$(ZETAKIT) doctor
 
-architecture: ## 检查分层、客户端与网关隔离
-	go run ./dagger/architecture
-
 fx-all: ## 扫描所有入口及配置变体
 	go run ./dagger/fx
 
@@ -68,6 +65,6 @@ test: ## 运行 Go 测试和竞态检测
 build: ## 编译检查当前 Go 模块
 	go build ./...
 
-check: lint test build architecture fx-all ## 校验代码、依赖边界和所有 Fx 入口
+check: lint test build fx-all ## 校验代码、Go 模块和所有 Fx 入口
 	go mod tidy -diff
 	go mod verify

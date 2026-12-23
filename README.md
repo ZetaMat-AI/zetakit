@@ -92,7 +92,7 @@ shop/
 │       ├── application/             command、query、permission
 │       ├── ports/                   inbound 接口和 outbound 依赖
 │       └── adapters/                Connect 入口、存储和下游适配器
-├── dagger/                          架构与 Fx 依赖检查
+├── dagger/                          Fx 依赖检查
 ├── zetakit.yaml                     模块、端口和调用关系
 └── zetakit.lock                     模板版本和文件基线
 ```
@@ -351,7 +351,7 @@ var ErrUserNotFound = apperr.New(
 ### 日常开发与升级
 
 - **克隆业务项目后**，先核对测试文件。手写 `*_test.go` 随业务代码提交。`make generate` 可恢复本地 Proto 依赖和注解模块的权限测试，无法恢复手写断言。已有项目应检查 `.gitignore`，用 `git ls-files "*_test.go"` 核对已跟踪的测试。
-- **提交变更前**，运行 `make check`。它覆盖格式检查、静态分析、竞态测试、构建、架构、Fx 和 Go 模块检查。契约或装配变更另跑 `make doctor`，并实际调用受影响的方法。将 [`zetakit.yaml` 和 `zetakit.lock`](docs/scaffold.md#项目清单与锁文件) 一起提交。
+- **提交变更前**，运行 `make check`。它覆盖格式检查、静态分析、竞态测试、构建、Fx 和 Go 模块检查。契约或装配变更另跑 `make doctor`，并实际调用受影响的方法。将 [`zetakit.yaml` 和 `zetakit.lock`](docs/scaffold.md#项目清单与锁文件) 一起提交。
 - **升级时**，先保存当前工作，更新 CLI 并执行 `zetakit upgrade --dry-run`。审阅迁移说明和非空补丁，核对配置、依赖和手写代码，再[应用并验证](docs/cli.md#升级已有项目)。
 - **与 AI 协作时**，先读项目 `AGENTS.md`，再按 `internal/modules/order/AGENTS.md` 的方法表定位代码。团队规则与验收条件写在 `.agent/modules/order.md`。[说明文件的维护方式](docs/scaffold.md#ai-开发指南)
 

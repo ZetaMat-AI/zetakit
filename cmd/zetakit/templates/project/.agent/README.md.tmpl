@@ -30,7 +30,7 @@
 ├── buf.yaml、buf.lock        Proto 模块与校验依赖版本
 ├── zetakit.yaml               模块端口和客户端依赖
 ├── zetakit.lock               模板版本和文件哈希，由 CLI 维护
-├── dagger/                    architecture、fx 和容器检查模块 ci
+├── dagger/                    Fx 检查和容器检查模块 ci
 ├── api/third_party/          IDE 使用的第三方 Proto，由 make proto-deps 同步
 ├── api/proto/<模块>/v1/       RPC 契约、读写类型和方法授权
 ├── gen/go/                   生成的消息、服务接口和客户端
@@ -54,4 +54,4 @@
 
 - 新的业务边界才创建模块。名称使用小写下划线格式。设置 `MODULE` 后运行 `make add-module NAME="${MODULE:?请先设置模块名}"`，需要 Buf 和 Makefile 指定的 CLI。已有模块直接修改源码。
 - `make generate` 从 Proto 更新 `gen/go`。带注解的服务自动生成入站接口、DTO、Handler、权限和 Fx 装配，并补齐缺失的用例文件。生成器还会同步已声明下游的出站端口、适配器和 Fx 装配。CLI 维护 `internal/bootstrap/{server,gateway}/modules.gen.go` 和部署配置中的 `# zetakit:modules` 插入行。手写装配放同包其他文件，保留标记及缩进。
-- 在项目根目录运行 `make lint` 检查[自动化规则](coding.md#自动检查的范围)。`make check` 还会执行竞态测试、编译、Go 依赖检查及架构和全部入口的 Fx 校验。按改动补做[入口验证](runtime.md#验证入口)，报告实际通过、未覆盖或无法运行的项。没有测试文件的包不能算作行为已验证。
+- 在项目根目录运行 `make lint` 检查[自动化规则](coding.md#自动检查的范围)。`make check` 还会执行竞态测试、编译、Go 依赖检查和全部入口的 Fx 校验。按改动补做[入口验证](runtime.md#验证入口)，报告实际通过、未覆盖或无法运行的项。没有测试文件的包不能算作行为已验证。
