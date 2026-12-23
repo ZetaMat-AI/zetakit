@@ -21,7 +21,7 @@ import (
 const (
 	manifestPath    = "zetakit.yaml"
 	lockPath        = "zetakit.lock"
-	templateVersion = "1.4.0"
+	templateVersion = "1.5.0"
 	schemaVersion   = 2
 )
 
@@ -124,9 +124,14 @@ func loadManifest(root *os.Root, p project) (manifest, fileset, error) {
 	return m, before, m.validate(p)
 }
 
+// Templates before 1.4.0 instructed projects to ignore test sources.
+func (m manifest) ignoredTestSources() bool {
+	return m.Schema == schemaVersion && (m.Template == "1.2.0" || m.Template == "1.3.0")
+}
+
 // Older split locks remain usable until their owners review the upgrade patch.
 func (m manifest) compatibleSplitTemplate() bool {
-	return m.Schema == schemaVersion && (m.Template == "1.2.0" || m.Template == "1.3.0")
+	return m.ignoredTestSources() || (m.Schema == schemaVersion && m.Template == "1.4.0")
 }
 
 func (m manifest) validate(p project) error {

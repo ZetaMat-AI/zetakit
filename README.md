@@ -1,7 +1,7 @@
 # ZetaKit
 
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](go.mod)
-[![ZetaKit v1.8.0](https://img.shields.io/badge/ZetaKit-v1.8.0-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.8.0)
+[![ZetaKit v1.9.0](https://img.shields.io/badge/ZetaKit-v1.9.0-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.9.0)
 
 ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 定义 RPC、参数校验和访问权限，CLI 生成服务入口、客户端、Go 接口、协议转换和 Fx 装配。你在用例中实现业务规则，决定如何存储数据和调用下游。
 
@@ -27,13 +27,13 @@ ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 
 ```sh
 go version
 buf --version
-go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.8.0
+go install github.com/ZetaMat-AI/zetakit/cmd/zetakit@v1.9.0
 bin=$(go env GOBIN)
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 zetakit version
 ```
 
-预期输出为 `zetakit v1.8.0, template 1.4.0`。旧版 CLI `v1.7.1` 内置模板 `1.3.0`。新版模板生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.7.1` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
+预期输出为 `zetakit v1.9.0, template 1.5.0`。从模板 `1.5.0` 起，架构检查由项目自行维护，升级时请[核对检查入口](docs/cli.md#升级已有项目)。新版模板生成的 [go.mod](cmd/zetakit/templates/project/go.mod.tmpl) 依赖核心库 `v1.7.1` 和独立的 Nacos 模块 `v0.1.0`。Go 代码生成插件由项目的 `go tool` 管理。
 
 ### 2. 创建并启动订单服务
 

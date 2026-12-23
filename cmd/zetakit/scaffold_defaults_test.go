@@ -22,7 +22,7 @@ func TestProjectDefaults(t *testing.T) {
 
 func TestTemplateTestMigration(t *testing.T) {
 	const path = "internal/platform/config/load_test.go"
-	for _, version := range []string{"1.2.0", "1.3.0", templateVersion} {
+	for _, version := range []string{"1.2.0", "1.3.0", "1.4.0", templateVersion} {
 		t.Run(version, func(t *testing.T) {
 			m := newManifest()
 			m.Template = version
@@ -33,7 +33,7 @@ func TestTemplateTestMigration(t *testing.T) {
 			if err := m.requireCurrent(fileset{lockPath: []byte("lock")}); err != nil {
 				t.Fatal(err)
 			}
-			if m.missingLegacyTest(path, os.ErrNotExist) != (version != templateVersion) {
+			if m.missingLegacyTest(path, os.ErrNotExist) != (version == "1.2.0" || version == "1.3.0") {
 				t.Fatal("only old templates may omit test sources")
 			}
 			if m.missingLegacyTest(path, os.ErrPermission) || m.missingLegacyTest("config.go", os.ErrNotExist) {

@@ -29,7 +29,7 @@ func inspect(dir string) (project, manifest, fileset, error) {
 
 // Only legacy templates instructed projects to ignore test sources.
 func (m manifest) missingLegacyTest(path string, err error) bool {
-	return m.compatibleSplitTemplate() && strings.HasSuffix(path, "_test.go") && errors.Is(err, os.ErrNotExist)
+	return m.ignoredTestSources() && strings.HasSuffix(path, "_test.go") && errors.Is(err, os.ErrNotExist)
 }
 
 // Older projects may keep their architecture checks or remove them independently.
@@ -46,7 +46,7 @@ func doctor(dir string) error {
 	}
 	defer root.Close()
 	fmt.Printf("zetakit %s, template %s, project template %s\n", cliVersion(), templateVersion, m.Template)
-	if m.compatibleSplitTemplate() {
+	if m.ignoredTestSources() {
 		fmt.Println("Legacy template: review auth configuration and ignored *_test.go files with zetakit upgrade --dry-run.")
 	}
 	var issues []error
@@ -175,7 +175,7 @@ func upgrade(dir string, dry bool) error {
 	maps.Copy(files, generatedRPCs)
 	var patch, notes strings.Builder
 	fmt.Fprintf(&notes, "# ZetaKit %s → %s\n\nReview with git apply --check zetakit-upgrade.patch before applying it manually. Run make proto-deps and make check afterwards. Review configuration and contract changes separately.\n", m.Template, templateVersion)
-	if m.Template != templateVersion {
+	if m.Schema == 1 || m.ignoredTestSources() {
 		notes.WriteString(`
 - Check every entry point before deployment. Set auth.enabled=true and provide auth.Authenticator. Disabled auth requires APP_ENV=local, including Fx checks. Never set this in deployment defaults.
 - Review .gitignore, restore missing tests and track *_test.go. Run make generate for generated permission tests. Recover handwritten tests separately.
