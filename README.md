@@ -2,6 +2,7 @@
 
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![ZetaKit v1.9.0](https://img.shields.io/badge/ZetaKit-v1.9.0-blue)](https://github.com/ZetaMat-AI/zetakit/tree/v1.9.0)
+[![MIT + NO CLAUDE (MITNC-1.0)](https://img.shields.io/badge/License-MITNC--1.0-green)](LICENSE)
 
 ZetaKit 是一套 Go 服务脚手架和可独立使用的 Go 组件。用 Proto 定义 RPC、参数校验和访问权限，CLI 生成服务入口、客户端、Go 接口、协议转换和 Fx 装配。你在用例中实现业务规则，决定如何存储数据和调用下游。
 
